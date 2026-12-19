@@ -17,10 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-from _utils._redis_security import (  # noqa: E402
+from .._space._utils._redis_security import (
     RedisSecurityError,
     redis_connection_kwargs,
 )
@@ -32,6 +29,21 @@ def _now() -> str:
     return (
         datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
     )
+
+
+def _redis_response_error() -> tuple[type[BaseException], ...]:
+    """Return the error a Redis server's error reply raises, or ``()`` without redis.
+
+    An injected test client may run where redis is not installed; then nothing
+    counts as a server error reply, and every failure is a probe failure.
+    """
+    try:
+        from redis.exceptions import (  # type: ignore[]  # ruff: ignore[import-outside-top-level]
+            ResponseError,
+        )
+    except ImportError:
+        return ()
+    return (ResponseError,)
 
 
 def _int(value: Any, default: int = 0) -> int:
@@ -76,6 +88,7 @@ def collect(  # ruff: ignore[too-many-branches, undocumented-public-function]
 
     non_default_identity = False
     acl_identity_observed = False
+    acl_denied = _redis_response_error()
     try:
         who = client.execute_command("ACL", "WHOAMI")
         if isinstance(who, bytes):
@@ -84,10 +97,14 @@ def collect(  # ruff: ignore[too-many-branches, undocumented-public-function]
         non_default_identity = (
             acl_identity_observed and str(who).strip().lower() != "default"
         )
-    except Exception:  # ruff: ignore[blind-except]
-        # Managed providers may deny ACL inspection. Do not broaden permissions
-        # just for this probe; leave the fact unproven for operator evidence.
+    except acl_denied:
+        # Managed providers may deny ACL inspection (NOPERM), and an older
+        # server may not know ACL WHOAMI; both answer with a Redis error reply.
+        # Do not broaden permissions just for this probe; leave the fact
+        # unproven for operator evidence.
         pass
+    except Exception as exc:
+        raise RuntimeError("REDIS_ACL_WHOAMI_FAILED") from exc
 
     try:
         persistence = client.info("persistence") or {}

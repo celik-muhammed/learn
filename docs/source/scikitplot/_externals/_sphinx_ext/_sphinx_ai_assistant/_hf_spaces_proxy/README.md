@@ -35,7 +35,7 @@ Run 127 separates **route planning** from **credential-bearing execution**. The 
 
 ### Tree-preserving ZIP edit workspace
 
-Run 137 introduces `_utils/_zip_workspace.py` as a provider-neutral server-side primitive
+Run 137 introduces `_space/_utils/_zip_workspace.py` as a provider-neutral server-side primitive
 for the later "edit selected files and return the complete project ZIP" artifact flow.
 The source ZIP, not a selected-file subset, owns the tree. Only exact existing regular
 files may be replaced; additions, deletions, renames, directory replacement, symlinks,
@@ -68,7 +68,7 @@ local/central flag inconsistencies fail closed. The source generation is copied 
 server-owned archive spool after SHA-256 binding; inspection and raw-record copying use that
 stable snapshot while the caller source is rehashed around the operation.
 
-Run 139 adds the API/orchestration layer in `_utils/_zip_artifact.py` and
+Run 139 adds the API/orchestration layer in `_space/_utils/_zip_artifact.py` and
 `POST /v1/artifacts/zip-edit`. Its request contract has separate source, authorization, and
 proposal blocks. `authorization.paths` is the only edit grant; `proposal.replacements` is
 untrusted model/client data and can only reference that grant. The workspace re-checks the
@@ -157,7 +157,9 @@ Output executors live in a registry separate from both provider chat adapters an
 executors. Stub PNG/WAV generators are deterministic diagnostic fixtures only. Production output
 is disabled by default and requires the separate `PROVIDER_ARTIFACT_OUTPUT_ADAPTERS` operator
 opt-in plus the dedicated server-only `PROVIDER_ARTIFACT_OPENAI_TOKEN`; it does not reuse
-`BACKEND_AUTH_TOKEN` implicitly. Currently the supported production adapter value is `openai`.
+`BACKEND_AUTH_TOKEN` implicitly. The production adapter values are `openai` (the preset below)
+and `compatible` (any OpenAI-images-compatible endpoint the operator names; see
+[Image output from a compatible endpoint](#image-output-from-a-compatible-endpoint)).
 With both output-plane gates, the official OpenAI dedicated GPT Image generator is exposed
 for PNG/JPEG/WebP and the dedicated text-to-speech generator for MP3/WAV; credentials remain
 server-side and never appear in capabilities or receipts. Configuring OpenAI chat/resource input
@@ -218,33 +220,38 @@ on the same proxy without interfering.
 
 | File | Purpose |
 |---|---|
-| `app.py` | FastAPI proxy application — deployment entrypoint and route handlers |
+| `app.py` | Deployment entrypoint (`uvicorn app:app`): exposes the server's `app`, nothing else |
+| `_space/` | The server package the Space runs, copied into the image whole |
+| `_space/_server.py` | FastAPI proxy application: routes, guards and settings |
+| `_space/_providers/` | Upstream model adapters (OpenAI, Anthropic, Gemini, Hugging Face, ...) |
+| `_space/_page_feedback/` | Byte-identical deployment mirror of the `_sphinx_feedback` backend |
 | `deduplicate_dataset.py` | Canonical dataset reader/deduplicator CLI |
-| `_utils/` | Private Python implementation package used by `app.py` and the deduplication CLI |
-| `_utils/_shared_logic.py` | Shared proxy/service routing, validation, and redaction helpers |
-| `_utils/_share_contract.py` | Global Share schema validation, rendering, and edit-capability helpers |
-| `_utils/_share_store.py` | Global Share lifecycle authority (`memory` / `sqlite` / `redis`) with capability-digest and bounded-store semantics |
-| `_utils/_redis_security.py` | One Redis URL/TLS policy shared by rate, Share, contribution, and provider-artifact lifecycle authorities; strict mode forces verified TLS |
-| `_utils/_contribution_ledger.py` | Capability-hashed contribution receipt lifecycle authority |
-| `_utils/_dataset_schema.py` | Canonical feedback/contribution schema and normalization |
-| `_utils/_storage.py` | Provider-neutral record storage coordinator |
+| `_space/_utils/` | Contracts, stores, rate limits, catalogs and telemetry used by the server and the deduplication CLI |
+| `_space/_utils/_shared_logic.py` | Shared proxy/service routing, validation, and redaction helpers |
+| `_space/_utils/_share_contract.py` | Global Share schema validation, rendering, and edit-capability helpers |
+| `_space/_utils/_share_store.py` | Global Share lifecycle authority (`memory` / `sqlite` / `redis`) with capability-digest and bounded-store semantics |
+| `_space/_utils/_redis_security.py` | One Redis URL/TLS policy shared by rate, Share, contribution, and provider-artifact lifecycle authorities; strict mode forces verified TLS |
+| `_space/_utils/_contribution_ledger.py` | Capability-hashed contribution receipt lifecycle authority |
+| `_space/_utils/_dataset_schema.py` | Canonical feedback/contribution schema and normalization |
+| `_space/_utils/_storage.py` | Provider-neutral record storage coordinator |
 | `Dockerfile` | Digest-pinned two-stage, non-root production container |
 | `.dockerignore` | Deny-by-default Docker build-context allowlist |
 | `requirements.txt` | Human-readable exact direct-dependency manifest |
 | `requirements.lock` | Complete Linux/amd64 CPython 3.11 binary-wheel closure with SHA-256 hashes |
-| `security/` | Offline lock/SBOM verifier, policy, CycloneDX Python SBOM, and networked release gates |
+| `security/` | Offline lock/SBOM verifier, policy, CycloneDX Python SBOM, and networked release gates (run through `gate.py`; never deployed). Their guides are maintainer documents: `maintenances/_externals/_sphinx_ext/_sphinx_ai_assistant/_hf_spaces_proxy/security/README.md` |
+| `gate.py` | Starts one release gate or CI runner inside its package: `python -I gate.py security.<gate>` |
 | `docker-compose.hardened.reference.yml` | Operator reference for read-only/rootless/capability-dropped deployment |
 | `README.md` | This file — HF Space metadata + full documentation |
 | `./FEEDBACK_REVIEW_GUIDE.md` | Local ratings, generic page feedback, maintainer Q&A review, update/withdraw semantics, and reviewer operations |
 | `./DATASET_CONTRIBUTION_GUIDE.md` | Reader + maintainer contribution lifecycle, native review, receipt management, and scenario guide |
 | `DATASET_COLLECTION_GUIDANCE.md` | Deep multi-store operations, provider topology, migration, deduplication, and training-data assembly |
 
-> **Critical** — commit the complete `_utils/`, `_providers/`, and `_page_feedback/`
-> packages with `app.py`. The Dockerfile copies these runtime packages as directories so
-> deployment dependencies cannot be accidentally omitted one-by-one. `_page_feedback/` is
-> a deterministic deployment mirror of the authoritative `_sphinx_feedback` backend and
-> must remain byte-matched by tests. The only supported root-level Python entrypoints are
-> `app.py` and `deduplicate_dataset.py`.
+> **Critical** — commit the complete `_space/` package with `app.py`. The Dockerfile
+> copies it as one directory, so no runtime module can be omitted one by one, and every
+> module in it imports its siblings relatively: the Space runs the same code, under one
+> name, as the tests do. `_space/_page_feedback/` is a deterministic deployment mirror of
+> the authoritative `_sphinx_feedback` backend and must remain byte-matched by tests. The
+> only supported root-level Python entrypoints are `app.py` and `deduplicate_dataset.py`.
 
 ---
 
@@ -258,7 +265,7 @@ on the same proxy without interfering.
 | `HEAD` | `/health`              | Health-monitor probe (no body) | Required by HF uptime monitor |
 | `POST` | `/`                    | Backward-compat alias for `/v1/chat/completions` | Identical behaviour |
 | `POST` | `/v1/chat/completions` | Primary proxy — routes to Path 1 / 2 / 3 | Negotiates SSE vs JSON; never relabels JSON as SSE |
-| `POST` | `/v1/feedback`         | Submit generic documentation-page feedback (`page.feedback-request.v1`) through `_sphinx_feedback` | Separate page-feedback service; no Assistant telemetry fallback |
+| `POST` | `/v1/feedback`         | Submit generic documentation-page feedback (`page.feedback-request.v2`) through `_sphinx_feedback` | Separate page-feedback service; no Assistant telemetry fallback |
 | `POST` | `/v1/feedback/review` | Open one explicit content-bearing feedback review for exactly one Q&A | Separate versioned review + training consent; provider-native PR/MR; merge makes the Q&A + quality signal eligible |
 | `PUT` | `/v1/feedback/review/{receipt}` | Update the same open feedback review | Requires `X-Feedback-Review-Token`; identical content is a no-op |
 | `GET` | `/v1/feedback/review/{receipt}` | Read content-free feedback review status | Requires `X-Feedback-Review-Token`; detects manual provider merge |
@@ -424,7 +431,7 @@ The dedicated **Contribute to dataset** sheet also supports **This Q&A** and
 **Rated answers** scopes. Those produce `recordType="qa"` records using the
 historical `query` / `answer` shape. The current contribution envelope requires `schemaVersion=4` and `consentVersion="2.0.0"`. Older contribution schemas are rejected rather than migrated at intake.
 
-`POST /v1/feedback` belongs to `_sphinx_feedback` and accepts only `page.feedback-request.v1`. Assistant ratings stay local; explicit content-bearing Assistant review uses `/v1/feedback/review`.
+`POST /v1/feedback` belongs to `_sphinx_feedback` and accepts only `page.feedback-request.v2`. Assistant ratings stay local; explicit content-bearing Assistant review uses `/v1/feedback/review`.
 
 Each accepted contribution record receives a server receipt-scoped dedup key,
 but raw accepted content is **not** written to provider repositories immediately.
@@ -506,15 +513,19 @@ actually sensitive.
 | `HF_TOKEN_TYPE` | Recommended | `fine-grained` / `read` / `write` | Non-secret classification label for `HF_TOKEN`; avoids `unknown` startup diagnostics. |
 | `HF_DATASET_TOKEN_TYPE` | Legacy HF persistence | `fine-grained` | Non-secret classification label for the dataset-persistence token. |
 
-The proxy has two built-in browser origins because this extension is currently deployed on both
-Scikit-plots documentation sites:
+The proxy has three built-in browser origins: the two Scikit-plots documentation sites and the
+demo site of the Learn template (`scikit-plots/sphinx-ai-learn-template`):
 
 ```text
 https://scikit-plots.github.io
 https://scikit-plots-learn.readthedocs.io
+https://sphinx-ai-learn-template.readthedocs.io
 ```
 
-With the default `ALLOWED_ORIGINS_MODE=additive`, both remain trusted and any
+A clone of the template on its own domain is not covered: it runs its own proxy, or the
+operator of a shared proxy adds its origin to `ALLOWED_ORIGINS`.
+
+With the default `ALLOWED_ORIGINS_MODE=additive`, all three remain trusted and any
 `ALLOWED_ORIGINS` entries are appended. A downstream/open-source deployment can take complete
 control without editing `app.py`:
 
@@ -660,7 +671,9 @@ production.
 | Variable | Required? | Default | Description |
 |---|---|---|---|
 | `BACKEND_URL` | No | `""` | **Path 1** — Explicit upstream URL.  All requests forwarded here when set.  Use for Docker Model Runner, Ollama, or any custom backend. |
-| `BACKEND_RESOURCE_ADAPTER` | No | `custom` | Resource provider identity for **Path 1** only: `openai`, `anthropic`, `gemini`, `huggingface`, `self_hosted`, or `custom`. Required for provider-native resource execution and never inferred from the model id. Run 130 enables OpenAI only for the exact official Chat Completions URL with this value `openai`; Run 131 enables Anthropic only for the exact official Messages URL with this value `anthropic`; Run 133 enables Gemini only for the exact `https://generativelanguage.googleapis.com/v1beta/interactions` URL with this value `gemini`. |
+| `BACKEND_RESOURCE_ADAPTER` | No | `custom` | Resource provider identity for **Path 1** only: `openai`, `anthropic`, `gemini`, `huggingface`, `nebius`, `self_hosted`, or `custom`. Required for provider-native resource execution and never inferred from the model id. Run 130 enables OpenAI only for the exact official Chat Completions URL with this value `openai`; Run 131 enables Anthropic only for the exact official Messages URL with this value `anthropic`; Run 133 enables Gemini only for the exact `https://generativelanguage.googleapis.com/v1beta/interactions` URL with this value `gemini`. |
+| `BACKEND_MODEL_CATALOG` | No | `static` | Where Path 1's accepted models come from. `static`: `ALLOWED_MODELS`. `live`: the backend's own `GET .../v1/models` (derived from a `BACKEND_URL` ending in `/chat/completions`, read with `BACKEND_AUTH_TOKEN`), text models only, at most 256, refreshed every `BACKEND_MODEL_CATALOG_TTL`; an explicit `ALLOWED_MODELS` narrows it. A failed refresh keeps the last good list; before the first success no model is accepted. Any other `BACKEND_URL` refuses `live` at startup. |
+| `BACKEND_MODEL_CATALOG_TTL` | No | `600` | Seconds between live model-list refreshes (60 to 86400). |
 | `HF_SPACES_MODEL_URL` | No | — | **Path 2** — Custom ZeroGPU Space URL (e.g. `https://scikit-plots-ai-model.hf.space/v1/chat/completions`). Receives requests whose `model` matches `HF_SPACES_MODEL_NAMESPACES`. |
 | `HF_SPACES_MODEL_NAMESPACES` | No | `scikit-plots` | Comma-separated model owner prefixes routed to Path 2 (e.g. `scikit-plots,my-org`). |
 | `ALLOWED_MODELS` | No | `DEFAULT_MODEL` + bundled provider models | Exact model IDs accepted by the strict chat contract before routing. The bundled defaults include the configured `DEFAULT_MODEL` plus `Qwen/Qwen2.5-Coder-7B-Instruct`, `Qwen/Qwen2.5-Coder-32B-Instruct`, and `openai/gpt-oss-20b`; Path-2 namespaces remain an additional explicit admission rule. |
@@ -744,7 +757,7 @@ All values are in seconds.  Non-integer values silently fall back to the default
 
 | Variable | Default | Description |
 |---|---|---|
-| `ALLOWED_ORIGINS` | empty | Comma-separated exact browser origins. In `additive` mode they are appended to the two bundled defaults (`https://scikit-plots.github.io`, `https://scikit-plots-learn.readthedocs.io`). In `replace` mode they are the complete browser allow-list. Missing `Origin` remains valid for server-to-server clients. `*` is an explicit insecure compatibility escape hatch and is not authentication. |
+| `ALLOWED_ORIGINS` | empty | Comma-separated exact browser origins. In `additive` mode they are appended to the three bundled defaults (`https://scikit-plots.github.io`, `https://scikit-plots-learn.readthedocs.io`, `https://sphinx-ai-learn-template.readthedocs.io`). In `replace` mode they are the complete browser allow-list. Missing `Origin` remains valid for server-to-server clients. `*` is an explicit insecure compatibility escape hatch and is not authentication. |
 | `ALLOWED_ORIGINS_MODE` | `additive` | `additive` retains the bundled project origins; `replace` starts from an empty allow-list and trusts only valid entries from `ALLOWED_ORIGINS`. Invalid values fail safely back to `additive`. |
 | `LOCAL_DEV_ORIGINS` | empty | Optional exact loopback browser origins for local built-doc testing against this deployed proxy. Only `localhost` and numeric loopback addresses are accepted; the exact port remains part of the origin. Public hosts and `*` are ignored. |
 | `DEPLOYMENT_PROFILE` | `compat` | `compat` preserves explicit legacy deployment choices. The hardened Dockerfile sets `strict`, which fails startup as root, rejects wildcard origins and opaque-origin **writes**, and requires verified TLS for all configured Redis authorities. Read-only opaque Share compatibility remains a separate explicit opt-in because local `file://` viewers may need it. |
@@ -756,6 +769,13 @@ All values are in seconds.  Non-integer values silently fall back to the default
 | `SHARE_STORE_BACKEND` | `memory` | Global Share lifecycle authority: `memory` (process-local compatibility), `sqlite` (restart-durable local authority), or `redis` (shared atomic authority across replicas). |
 | `SHARE_STORE_SQLITE_PATH` | `/tmp/scikitplot-ai-global-share.sqlite3` | SQLite file used only with `SHARE_STORE_BACKEND=sqlite`. Put it on deployment-owned persistent storage when restart durability is required. |
 | `SHARE_STORE_REDIS_URL` | empty | Redis connection URL used only with `SHARE_STORE_BACKEND=redis`. Treat the URL as a secret. `DEPLOYMENT_PROFILE=strict` requires `rediss://` with certificate and hostname verification. |
+| `PROVIDER_ARTIFACT_OUTPUT_ADAPTERS` | empty | Comma list of production output adapters: `openai`, `compatible`. Anything else stops startup. |
+| `PROVIDER_ARTIFACT_IMAGE_URL` | empty | `compatible` only: the full `https://.../images/generations` URL. No credentials, query or fragment; no `localhost` or private/loopback IP unless `PROVIDER_ARTIFACT_IMAGE_ALLOW_PRIVATE`; never a link-local (cloud metadata), multicast or reserved IP. Checked at startup. Never shown in `/health`. |
+| `PROVIDER_ARTIFACT_IMAGE_ALLOW_PRIVATE` | `false` | `compatible` only: accept a local or intranet endpoint (`localhost`, loopback, private IPs) and plain `http` to those or to a single-label intranet name such as `http://imagegen:8000/...`. Public hosts still need `https`. |
+| `PROVIDER_ARTIFACT_IMAGE_MODEL` | empty | `compatible` only, required: the model id sent upstream. |
+| `PROVIDER_ARTIFACT_IMAGE_PROVIDER` | `custom` | `compatible` only: the provider name shown in the catalog and receipts (the generator id is `<provider>/<model>`). |
+| `PROVIDER_ARTIFACT_IMAGE_TOKEN` | empty | `compatible` only: server-held bearer token (a Space secret); empty sends no `Authorization` header. |
+| `PROVIDER_ARTIFACT_IMAGE_SIZES` | `1024x1024` | `compatible` only: comma list of sizes offered, each one the request contract accepts (`auto`, `1024x1024`, `1536x1024`, `1024x1536`, `2048x2048`, `2048x1152`, `3840x2160`, `2160x3840`); the first is the default. |
 | `PROVIDER_ARTIFACT_LIFECYCLE_BACKEND` | `memory` | Provider-generated artifact lifecycle authority: `memory` for single-process compatibility or `redis` for atomic multi-worker/multi-replica authority. |
 | `PROVIDER_ARTIFACT_LIFECYCLE_REDIS_URL` | empty | Redis/rediss URL used only with the Redis lifecycle backend. Never surfaced in health/errors. Strict deployment requires verified TLS. |
 | `PROVIDER_ARTIFACT_LIFECYCLE_KEY_PREFIX` | `sphinx-ai-assistant` | Bounded Redis namespace. All lifecycle keys use one `{provider-artifact}` cluster hash tag for atomic scripts. |
@@ -770,6 +790,14 @@ All values are in seconds.  Non-integer values silently fall back to the default
 | `MAX_BODY_BYTES` | `10485760` | Maximum accepted chat request body size. Enforced while streaming and hard-clamped to 16 MiB. |
 | `MAX_UPSTREAM_RESPONSE_BYTES` | `8388608` | Maximum decoded upstream response body accepted by the proxy. Enforced while streaming before whole-body buffering and hard-clamped to 32 MiB. Oversize or malformed declared lengths fail closed. |
 | `CHAT_RATE_LIMIT_PER_HOUR` | `30` | Chat requests per resolved client identity. Enforced by the selected local or Redis backend. |
+| `PAID_REQUESTS_PER_DAY` | `0` (no cap) | Spend guard: one deployment-wide cap on requests that reach a real chat, document, image, audio or video backend, per fixed 24-hour window, across **all** callers (rotating addresses does not split it). Stub and diagnostic generators never count. Uses the Redis limiter when configured. `/health` shows it under `capabilities.spend_guard`. |
+| `PAID_REQUESTS_REQUIRE_ORIGIN` | `true` | Spend guard: refuse those billed requests when they carry no browser `Origin` (curl, scripts, other servers); `false` allows them. Foreign browser origins are already refused by `ALLOWED_ORIGINS`. A header can be forged, so this filters casual reuse; the window and the cap are the hard bounds. |
+| `PAID_ACCESS_MODE` | `window` | `window`: billed backends are in **standby** (refused before anything is forwarded; stub models keep working) until the owner opens a window. `open`: always reachable (the cap still applies). An unknown value means `window`. |
+| `PROXY_ADMIN_TOKEN` | empty | **Secret**, at least 32 characters with at least 12 distinct ones (generate one: `python -c "import secrets; print(secrets.token_urlsafe(32))"`), for the owner routes `GET/POST /admin/paid-access`. Kept only as a SHA-256 digest, compared in constant time, never logged. Without it a `window` deployment cannot be opened: it stays in standby. |
+| `PROXY_ADMIN_RATE_LIMIT_PER_HOUR` | `120` | Owner-route requests per client address and hour (10..3600), enough for a page that polls every minute. |
+| `STANDBY_MAX_REQUEST_BYTES` | `1048576` (1 MiB) | While real models are paused, the largest chat request (JSON or multipart, every upload limit too) the proxy reads before refusing with 413. Only stub models can answer then, so a large upload would cost the Space for nothing. 64 KiB..1 GiB; the normal limits apply once a window opens. |
+| `PAID_ACCESS_MAX_MINUTES` | `240` | Longest window the owner may open (1..1440). |
+| `PAID_ACCESS_IDLE_MINUTES` | `0` (off) | Close an open window after this many minutes without a billed request. |
 | `SHARE_RATE_LIMIT_PER_HOUR` | `10` | Global Share creates/updates per resolved client identity. Enforced by the selected backend. |
 | `FEEDBACK_REVIEW_RATE_LIMIT_PER_HOUR` | `20` | Content-bearing maintainer-feedback review creates/updates per resolved client identity. Separate from generic page feedback. |
 | `CONTRIBUTION_RATE_LIMIT_PER_HOUR` | `5` | Contribution writes per resolved client identity. |
@@ -789,6 +817,86 @@ For a horizontally scaled HF deployment that requires one quota across replicas,
 Do not reuse API/provider tokens as `RATE_LIMIT_IDENTITY_SECRET`. The HMAC key exists only to pseudonymize rate-limit identities before shared storage. Health/discovery responses report the selected backend and readiness, never the Redis URL or HMAC secret.
 
 ---
+
+## Protecting a public Space (cost and abuse)
+
+This proxy's source is public, so assume every limit and default is known to
+anyone looking for a free model. What bounds your bill is configuration, not
+secrecy:
+
+| Threat | Setting |
+|---|---|
+| Another site's pages call your Space | `ALLOWED_ORIGINS` (additive by default; the built-in origins are the project's own sites). A browser on any other origin is refused before any work. |
+| A script or server calls it directly (no `Origin`) | `PAID_REQUESTS_REQUIRE_ORIGIN=true` (the default) |
+| Anyone, any time you are not using the site | `PAID_ACCESS_MODE=window` (the default) + `PROXY_ADMIN_TOKEN`: standby until you open a window |
+| Guessing the owner token | A random token of 32+ characters (about 190 bits from `token_urlsafe(32)`), 120 requests per address and hour, and a lock after 50 failures in an hour from all addresses together |
+| Many addresses, forged headers, a bot farm | `PAID_REQUESTS_PER_DAY=<n>`: one counter for the whole deployment |
+| Expensive models | `ALLOWED_MODELS=<cheap ids>` (with `BACKEND_MODEL_CATALOG=live`, restricts the live list) |
+| A local site at `localhost` using production | Leave `LOCAL_DEV_ORIGINS` **empty** on production; use a separate test Space or a local proxy for development |
+| Spoofed `X-Forwarded-For` to dodge per-IP limits | Keep `TRUST_X_FORWARDED_FOR=false` unless your ingress overwrites the header |
+
+A refused billed request answers 403 (no `Origin`) or 429 (daily cap used up)
+and never reaches the provider. `/health`, `/` and the `stub/...` models stay
+open, so the sites keep a working test path and you can still diagnose the
+deployment. Set a spending limit at the provider too: it is the last line.
+
+### The status page and owner controls
+
+Open the Space (or `https://<space>.hf.space/` in a browser): instead of raw
+JSON you get a page with each studio's state and whether real models are
+paused. Programs are unaffected: the studios and the panel send
+`Accept: application/json`, and `/health` or `/?format=json` always return
+JSON.
+
+Under **Owner**, paste `PROXY_ADMIN_TOKEN` and sign in. The token stays in
+the page's memory only (reloading forgets it) and is sent only to this
+Space. You can then:
+
+- open real models for 15, 30, 45 or 60 minutes, or close them now;
+- read the **settings report**, sorted by risk: red *Critical* (for example
+  `LOCAL_DEV_ORIGINS` on a public deployment, or `PAID_ACCESS_MODE=open`
+  with no daily cap), orange *Check*, yellow *Note*, blue *Info*, green
+  *Safe*. The short view shows what needs attention; tick *show all
+  settings* for every row. Values are counts and modes, never secrets or
+  addresses;
+- see usage counts per operation and the recent events.
+
+The settings report is owner-only (`GET /admin/settings-report`): a public
+list of weak settings would be a map for an attacker. The page loads nothing
+from elsewhere and runs under a strict Content-Security-Policy with a new
+nonce per response.
+
+### Opening and closing billed access
+
+```bash
+# open for 30 minutes (0 closes it at once); the reply shows the remaining time
+curl -X POST https://<space>.hf.space/admin/paid-access \
+  -H "Authorization: Bearer $PROXY_ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"minutes": 30}'
+# state, remaining time, per-operation counts (chat.admitted, image.refused, ...)
+# and the last 200 events, newest first; no client addresses
+curl https://<space>.hf.space/admin/paid-access -H "Authorization: Bearer $PROXY_ADMIN_TOKEN"
+```
+
+The window lives in the process: a restart returns to standby, the safe
+direction. A restart also clears a failure lock: if someone keeps owner
+control locked by sending wrong tokens, restart the Space from its
+**Settings** (which only you can reach), or set `PAID_ACCESS_MODE=open` there
+for a while. Window deadlines use the monotonic clock, so a system clock
+change neither extends nor cuts a window. Public `/health` shows only `capabilities.spend_guard.access`
+(`mode` and `state`), so a site can tell readers that real models are paused.
+
+Three environments, so development never costs money:
+
+- **Local**: run the proxy on `127.0.0.1` with stub models, or point
+  `BACKEND_URL` at a model server on the same machine; `LOCAL_DEV_ORIGINS`
+  allows the local site.
+- **Test Space**: a separate Space with stub or free backends; loopback
+  origins allowed there, never on production.
+- **Production**: only the project's origins, `ALLOWED_MODELS`,
+  `PAID_REQUESTS_PER_DAY`, the default `PAID_ACCESS_MODE=window` with a
+  `PROXY_ADMIN_TOKEN` secret, the default `PAID_REQUESTS_REQUIRE_ORIGIN=true`,
+  no `LOCAL_DEV_ORIGINS`.
 
 ## Token setup guide
 
@@ -1127,6 +1235,78 @@ export BACKEND_URL=http://localhost:12434/engines/llama.cpp/v1/chat/completions
 export BACKEND_AUTH_TOKEN=<backend-specific-token>
 ```
 
+### Path 1 — Nebius Token Factory (text, live model list)
+
+Token Factory is OpenAI-compatible. The proxy posts to `BACKEND_URL` exactly,
+so it is the chat route, and the key is a Space **secret**:
+
+```bash
+BACKEND_URL=https://api.tokenfactory.nebius.com/v1/chat/completions
+BACKEND_AUTH_TOKEN=<Nebius API key>          # secret; never in a docs site
+BACKEND_RESOURCE_ADAPTER=nebius              # names the provider in /health
+BACKEND_MODEL_CATALOG=live                   # accept what the account lists now
+# Optional: ALLOWED_MODELS=<id>,<id>         # narrow the live list
+```
+
+With `live`, the proxy reads `.../v1/models?verbose=true` at startup and every
+`BACKEND_MODEL_CATALOG_TTL` seconds and keeps the text models (output modality
+`text`; embedding, rerank and image models are skipped). `/health` reports
+`capabilities.model_catalog` (state, count, age; no URL, key or ids) and the
+`generation_catalog` names `nebius` for text and document. A model retired
+since the last refresh fails at Nebius; after the next refresh it is refused
+locally with `PROXY_MODEL_NOT_ALLOWED`. Token Factory serves no images (its
+text-to-image API was disabled on 2026-04-13), so image and whiteboard need an
+image generator configured separately.
+
+### Image output from a compatible endpoint
+
+For a hosted images service or a model you deploy yourself (for example on a
+serverless GPU) that answers `POST .../images/generations` with
+`{"data": [{"b64_json": ...}]}`:
+
+```bash
+PROVIDER_ARTIFACT_OUTPUT_ADAPTERS=compatible
+PROVIDER_ARTIFACT_IMAGE_URL=https://images.example.org/v1/images/generations
+PROVIDER_ARTIFACT_IMAGE_MODEL=<model id>
+PROVIDER_ARTIFACT_IMAGE_PROVIDER=<short name>   # shown in /health and receipts
+PROVIDER_ARTIFACT_IMAGE_TOKEN=<key>             # secret; omit for an open endpoint
+# Optional: PROVIDER_ARTIFACT_IMAGE_SIZES=1024x1024,1536x1024
+```
+
+The proxy sends `model`, `prompt`, `size`, `n=1` and `response_format=b64_json`
+with no redirects (and no `Authorization` header when the token is empty), reads at most 24 MiB of JSON and accepts at most 16 MiB of
+image, which must really be the PNG, JPEG or WebP the studio asked for. A reply
+that carries only a `url` is refused and the URL is never fetched. A cold start
+counts against the proxy timeout (`PROXY_TIMEOUT`) and ends as
+`PROVIDER_ARTIFACT_UPSTREAM_UNAVAILABLE`; warm the endpoint or raise the
+timeout. Gemini's OpenAI-compatibility route
+(`https://generativelanguage.googleapis.com/v1beta/openai/images/generations`)
+has this shape, though not every Gemini image model is served there and
+optional fields can differ; check
+[the Gemini OpenAI compatibility guide](https://ai.google.dev/gemini-api/docs/openai)
+before relying on it.
+
+**Local, intranet or offline.** A model served on the same machine or network
+(an air-gapped lab, a workstation GPU, a container beside the proxy) needs the
+explicit opt-in, because by default private addresses are refused:
+
+```bash
+PROVIDER_ARTIFACT_OUTPUT_ADAPTERS=compatible
+PROVIDER_ARTIFACT_IMAGE_ALLOW_PRIVATE=true
+PROVIDER_ARTIFACT_IMAGE_URL=http://localhost:8000/v1/images/generations   # or http://imagegen:8000/...
+PROVIDER_ARTIFACT_IMAGE_MODEL=<model id>
+```
+
+Only literal addresses are classified (a DNS name is not resolved), so the
+opt-in is about what the operator wrote, not where a name points. Link-local
+addresses such as `169.254.169.254` are refused even with the opt-in. With no
+network at all, `STUB_ENABLED=true` (the default) still serves the
+deterministic `stub/...` generators so every studio's workflow can be checked.
+
+With `openai` and `compatible` both set, the generation catalog lists both image
+backends; `preferred` is the live backend whose id sorts first, and a studio can
+still request either by id.
+
 ### Full production setup (all features enabled)
 
 ```
@@ -1147,9 +1327,10 @@ HF_DATASET_TOKEN           = hf_<fine-grained-dataset-token>
 # For Primary + Mirrors, use RECORD_STORAGE_TARGETS instead; see DATASET_COLLECTION_GUIDANCE.md.
 
 # Security
-# Both current Scikit-plots origins are built in:
+# The project's origins are built in:
 #   https://scikit-plots.github.io
 #   https://scikit-plots-learn.readthedocs.io
+#   https://sphinx-ai-learn-template.readthedocs.io
 # Leave empty to use only those defaults, or add exact custom origins.
 ALLOWED_ORIGINS            =
 ALLOWED_ORIGINS_MODE       = additive
@@ -1228,6 +1409,25 @@ validated binary lifecycle. Document generation reuses the server-owned chat/mod
 authority but returns a bounded document artifact contract (Markdown, RST, or
 plain text); generation does not imply publication. Uploaded document resources
 in chat remain a separate input capability.
+
+### Generation catalog: one answer per modality
+
+`/` and `/health` also publish `capabilities.generation_catalog`
+(contract `scikitplot-generation-catalog-v1`). It is a view computed only from
+the capability sections above and the chat routes the router serves, so it adds
+no authority, URL or credential. Each modality (`text`, `document`, `image`,
+`audio`, `video`, `whiteboard`) gets one row:
+
+| Field | Meaning |
+| --- | --- |
+| `state` | `live` (a real backend serves it), `test` (only deterministic test backends: `stub/...` models, diagnostic renderers, the stub video backend) or `unavailable` |
+| `preferred` | the backend a studio uses: live before test, then by id |
+| `backends` | `{id, provider, model, execution}`; `provider` is the adapter the router resolves for the configured path, never a guess from the model name |
+| `depends_on` | `document` is chat-backed (`text`); `whiteboard` is rendered by the active `image` backend |
+| `reason` | why it is in that state, for example `no-image-renderer` or `routes-not-ready` (the HF provider path without `HF_TOKEN`) |
+
+Readers should decide availability from this catalog rather than from the
+individual sections, so every studio gives the same answer for the same deployment.
 
 ## Video generation lifecycle gateway
 
@@ -1487,7 +1687,7 @@ the custom ZeroGPU Space that actually has the weights loaded.  This is why
 | `POST /v1/chat/completions` → 503 / 404 for `scikit-plots/*` | Path-2 not configured | Set `HF_SPACES_MODEL_URL` and `HF_SPACES_MODEL_NAMESPACES=scikit-plots` |
 | Status page shows `contribute_ready: false` | Primary storage is not write-ready | Inspect `storage.targets` first. `RECORD_STORAGE_TARGETS`, when non-empty, is authoritative over legacy `TRAINING_DATASET_REPO`. |
 | Legacy status shows `least_privilege_mode: false` | Legacy HF mode is falling back to the inference token | Set a dedicated dataset-token Secret. In provider-neutral mode, use each target's `token_env` Secret instead. |
-| Container crashes: `ModuleNotFoundError` for `_utils` or a helper module | `_utils/` is missing/incomplete in the Space repo or image | Commit the complete `_utils/` directory alongside `app.py`; Dockerfile v3.2 copies it as one package |
+| Container crashes: `ModuleNotFoundError` for `_space` or a helper module | `_space/` is missing/incomplete in the Space repo or image (or an older upload still has `_utils/` at the top) | Upload the complete `_space/` folder alongside `app.py` and delete any old top-level `_utils/`, `_providers/` and `_page_feedback/`; the Dockerfile copies `_space/` as one package |
 | 413 on large chat request | Body exceeds `MAX_BODY_BYTES` (default 10 MiB; hard ceiling 16 MiB) | Reduce the request. The application ceiling is intentionally bounded rather than arbitrarily raised. |
 | Startup log: `WARNING: Startup token-config check: HF_TOKEN has type 'write' …` | A write token is being used for inference — violates least-privilege | Replace `HF_TOKEN` with a read or fine-grained token scoped to Inference only; set `HF_TOKEN_TYPE=read` or `HF_TOKEN_TYPE=fine-grained` as a Space Variable |
 | Startup diagnostic reports dataset token type `read` | A read-only token is configured for persistence | Replace it with a fine-grained token scoped to write the dataset repo (preferred), or a classic Write token; set `HF_DATASET_TOKEN_TYPE=fine-grained` or `write` as a Space Variable |
@@ -1809,7 +2009,7 @@ so it executes the production Lua text rather than a semantic mock. In Redis-ena
 mandatory with:
 
 ```bash
-RUN146_REDIS_CHAOS_REQUIRED=1 pytest -q tests/_hf_spaces_proxy/_utils/test__provider_artifact_lifecycle__redis_chaos.py
+RUN146_REDIS_CHAOS_REQUIRED=1 pytest -q tests/_hf_spaces_proxy/_space/_utils/test__provider_artifact_lifecycle__redis_chaos.py
 ```
 
 `RUN146_REDIS_SERVER=/path/to/redis-server` may select an explicit Redis 7/8 binary. The live gate
@@ -1823,7 +2023,7 @@ Run 147 promotes the optional Run 146 live Redis check into a portable CI contra
 any provider-artifact request, receipt, lifecycle, or ZIP API. The standard-library entrypoint is:
 
 ```bash
-python _hf_spaces_proxy/ci/run_redis_chaos.py --mode all
+python -I _hf_spaces_proxy/gate.py ci.run_redis_chaos --mode all
 ```
 
 The runner refuses to continue unless `redis-server` reports major 7 or 8 and the selected Python
@@ -1843,181 +2043,13 @@ assumption, replica promotion path, and reconnect behavior into executable evide
 server binary from an official Redis bookworm image into an isolated Python test image. Reference
 GitHub Actions and CircleCI fragments run the same gate against Redis 7.4.11 and Redis 8.2.9. The
 reference containers are read-only, use bounded tmpfs for disposable Redis state, drop Linux
-capabilities, and set `no-new-privileges`. See `_hf_spaces_proxy/ci/README.md`.
+capabilities, and set `no-new-privileges`. See `maintenances/_externals/_sphinx_ext/_sphinx_ai_assistant/_hf_spaces_proxy/ci/README.md`.
 
 
-### Run 148 — signed Redis chaos release evidence
+### Release security
 
-Release promotion can now bind Redis 7/8 standalone + cluster chaos results to the
-exact extension source-tree SHA-256 and source revision. Chaos images are pinned by
-version tag **and** immutable index digest; schema-v2 production evidence rejects
-missing/stale/wrong-image attestations and requires a separately verified signer
-identity record for every chaos payload. No production Redis authority, prompt, media,
-ZIP path, provider token, or generated bytes are included in the attestation.
-
-### Run 149 — transactional release promotion
-
-`security/promote_release.py` closes the verify-then-rebuild gap. `prepare` verifies
-schema-v2 evidence, snapshots the exact source tree, proves the supplied Git patch
-recreates it from the previous packaged ZIP, builds a deterministic verified ZIP, and
-emits a canonical release statement binding ZIP/patch/baseline/SBOM hashes. After the
-parent trust root signs/verifies that statement, `finalize` independently repeats the
-critical bindings and atomically emits the only publishable artifact set plus
-`promotion-receipt.json`. No release private key is stored in the proxy tree.
-
-### Run 150 — receipt-authorized release publication
-
-`security/publish_release.py` consumes the Run 149 `promotion-receipt.json` as the
-only publication allowlist. It rebinds the receipt to the included signed release
-statement, snapshots every authorized object, and calls a publisher adapter using
-create-only semantics followed by independent remote read-back. Interrupted releases
-are resumable only when an existing remote object has the exact receipt SHA-256 and
-size; overwrite/clobber behavior fails closed. Successful publication emits bounded
-`publication-transparency.json` and `publication-receipt.json` evidence without local
-paths, access URLs, credentials, prompts, user content, or provider secrets. See
-`_hf_spaces_proxy/security/RELEASE_PUBLICATION_GUIDE.md`.
-
-### Run 151 — signed post-publication transparency
-
-`security/finalize_publication.py` removes the Run 150 publisher adapter from the final
-trust position. A distinct read-only verifier re-reads each remote object, the exact
-publication-transparency digest becomes the subject of a canonical in-toto attestation,
-and parent CI must cryptographically sign/verify that attestation with an expected signer
-identity. Finalization then repeats the independent remote read-back after signature
-verification and attaches a deterministic `release-publication-record.json` to the same
-release target through a create-only/read-back binder. Private signing keys remain
-outside the proxy tree. See `security/RELEASE_TRANSPARENCY_GUIDE.md`.
-
-### Run 152 — append-only transparency and threshold witnesses
-
-`security/witness_publication.py` extends the Run 151 final release boundary into an
-external append-only log. It requires a pinned previous checkpoint, a primary read-only
-verifier distinct from the log submitter, and a quorum of at least two witnesses from
-at least two distinct operators that all verify the same checkpoint, inclusion, and
-consistency chain. A deterministic witnessed record is then attached to the original
-release target using create-only + remote-readback semantics. Private log, witness,
-release, and publisher credentials remain outside the proxy/runtime. See
-`security/RELEASE_WITNESS_GUIDE.md`.
-
-### Run 153 — durable cross-release release history
-
-`security/preserve_release_history.py` advances only from the exact previous trusted
-history state + canonical history bundle. It requires an N-of-M quorum of independently
-operated read-only gossip replicas, rejects any observed fork or log-key equivocation,
-requires explicit verified key-rotation/compromise-recovery records, and permanently
-rejects retired keys and replayed release subjects. The new deterministic
-`release-history-bundle.json` can be verified fully offline for repository-enforced
-history invariants and is create-only replicated with exact read-back to at least two
-independent immutable archives. See `security/RELEASE_HISTORY_GUIDE.md`.
-
-### Run 154 — threshold release governance and recovery
-
-`security/govern_release_history.py` makes history-policy roots and replica/archive
-membership explicit versioned state rather than ambient deployment configuration. A
-normal change requires the current policy-authority threshold; authority compromise uses
-a separate emergency threshold and permanent key revocation. Every proposal is rebound
-to the exact current Run 153 history state, bundle, and chain head.
-
-Disaster recovery requires matching canonical history bytes from an N-of-M quorum of
-independent read-only immutable archives; any available conflicting view fails closed.
-A deterministic governance recovery snapshot containing both governance and history is
-then stored create-only with mandatory remote read-back by multiple independent archive
-operators. See `security/RELEASE_GOVERNANCE_GUIDE.md`.
-
-### Run 155 — cryptographic release-root sealing
-
-`security/seal_release_governance.py` upgrades Run 154 governance candidates to an
-accepted cryptographic trust boundary. It uses canonical TUF-style versioned root
-metadata, out-of-band bootstrap hash pinning, Ed25519 M-of-N root/governance/emergency
-roles, explicit root/key expiry, and direct in-process verification of signatures from
-the exact Run 154 selected approver key IDs.
-
-Run 154's semantic `signatureVerified` field is retained only as historical provenance;
-it is not authorization at this boundary. Authority changes require a consecutive root
-rotation signed by both the old-root and new-root thresholds. The resulting root bundle
-is offline-verifiable and the compact root state binds the active root-chain head to the
-exact accepted governance state. See `security/RELEASE_ROOT_GUIDE.md`.
-
-## Run 156 delegated release trust
-
-After Run 155 sealing, `security/maintain_release_trust.py` provides threshold-signed
-snapshot/timestamp freshness metadata plus an independently pinned, multi-channel
-recovery-root ceremony for root-role compromise. Recovery cannot silently change the
-Run 154 governance/emergency authority sets. Details and offline verification rules are
-in `security/RELEASE_DELEGATED_TRUST_GUIDE.md`.
-
-## Run 157 recovered-root continuity
-
-`security/continue_recovered_trust.py` activates a Run 156 replacement root as a
-first-class continuation root, verifies X.509 key-attestation chains against independently
-pinned trust roots, and cryptographically advances later governance/root rotations from
-that recovered authority. See `security/RELEASE_ROOT_CONTINUITY_GUIDE.md`.
-
-## Run 158 attestation lifecycle
-
-`security/verify_attestation_lifecycle.py` preserves status/revocation evidence for every
-Run 157 hardware-key attestation, verifies certificate-bound vendor/device semantics, and
-makes attestation-CA rotation an explicit release-root-threshold-governed transition. See
-`security/RELEASE_ATTESTATION_LIFECYCLE_GUIDE.md`.
-
-## Run 159 native status provenance
-
-`security/verify_native_status_provenance.py` removes normalized status assertions from
-the native-evidence trust position. It replays the complete Run 158 lifecycle, verifies
-raw DER CRL issuer signatures and CRL Numbers, verifies raw DER OCSP issuer hashes,
-responder certificates and response signatures, and preserves the exact evidence bytes
-for offline replay. Every active attestation leaf requires both CRL and OCSP coverage by
-default. Any observable source conflict fails closed rather than being outvoted, and the
-native result must match Run 158's accepted lifecycle decision. See
-`security/RELEASE_NATIVE_STATUS_GUIDE.md`.
-
-## Run 160 native status evidence archival
-
-`security/archive_native_status_evidence.py` preserves the exact Run 159 four-file native
-status output as a deterministic, create-only replicated artifact. Each immutable archive
-copy is independently re-read by a distinct read-only verifier authority. Multi-source
-recovery requires exact byte agreement plus externally retained archive/hash and native
-chain-head pins, and replays Run 159 offline after reconstruction. See
-`security/RELEASE_NATIVE_ARCHIVE_GUIDE.md`.
-
-## Run 161 archive retention health
-
-`security/audit_archive_retention.py` makes Run 160 archive durability a cumulative,
-cryptographically replayable lifecycle. Threshold-governed membership binds provider and
-independent-auditor Ed25519 keys; providers sign immutable version/retention/legal-hold
-metadata and auditors independently challenge/read the exact remote version. Migration
-and retirement are fail-closed until the full next durable set is proven healthy. See
-`security/RELEASE_ARCHIVE_HEALTH_GUIDE.md`.
-
-### Run 163 external archive-health anchors
-
-The release-security layer can externally anchor Run 162 witness-chain heads through `security/anchor_archive_health.py`. The contract uses signed per-channel checkpoint continuity plus independent read-only observers, with a separate threshold recovery plane for the archive-health witness root. See `security/RELEASE_ARCHIVE_ANCHOR_GUIDE.md`.
-
-## Run 164 Merkle transparency consensus
-
-`security/verify_archive_merkle_transparency.py` verifies domain-separated Merkle leaf/
-node hashing, inclusion proofs, append-only consistency proofs, and independent gossip of
-the exact checkpoint set for every Run 163 anchor epoch. A provider-signed append-only
-claim is not sufficient authority. See `security/RELEASE_ARCHIVE_MERKLE_GUIDE.md`.
-
-## Run 165 Merkle log authority lifecycle
-
-`security/govern_archive_merkle_log_authority.py` binds the active Merkle log/gossip
-authority to the exact last Run 164 checkpoints. Scheduled rotation requires old and new
-changed keys to co-sign continuity, while compromise recovery uses a separate threshold
-recovery root and permanently revokes replaced key fingerprints. See
-`security/RELEASE_ARCHIVE_LOG_AUTHORITY_GUIDE.md`.
-
-### Merkle authority continuation (Run 166)
-
-`security/continue_archive_merkle_authority.py` bridges accepted Run 164 RFC6962 checkpoints into future epochs signed by Run 165's active rotated/recovered log and gossip keys. It preserves inclusion/consistency proof verification and cumulative offline replay across the pre- and post-handoff eras.
-
-### Run 167 archive-Merkle re-bridge
-`security/rebridge_archive_merkle_authority.py` recursively binds later Run 165-style rotations/recoveries to the newest Run 166/Run 167 Merkle checkpoints and immediately proves the first RFC6962 append under the replacement authority. See `security/RELEASE_ARCHIVE_MERKLE_REBRIDGE_GUIDE.md`.
-
-### Run 168 recursive Merkle recovery checkpoint
-
-`security/preserve_archive_merkle_rebridge.py` freezes the exact accepted Run 167
-state into a deterministic recovery checkpoint, requires independent immutable copies and
-read-back verification, and supports fail-closed multi-source recovery with explicit
-rollback/fork pins. It does not authorize key rotation or Merkle advancement.
+The proxy's release gates (Runs 148-170: signed evidence, promotion,
+publication, transparency, witnesses, governance, trust roots, archives,
+Merkle authority and hermetic replay) are maintainer tooling. Their guides
+and history live in the maintenance plane, in
+`maintenances/_externals/_sphinx_ext/_sphinx_ai_assistant/_hf_spaces_proxy/security/README.md`.

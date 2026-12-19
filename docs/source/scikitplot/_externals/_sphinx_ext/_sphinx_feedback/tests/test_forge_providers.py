@@ -19,27 +19,28 @@ import email.parser
 import email.policy
 import hashlib
 import json
+import logging
 from urllib.parse import parse_qs, unquote
 
 import httpx
 import pytest
 
-from _sphinx_ext._sphinx_feedback._contracts import (
+from .._contracts import (
     FeedbackConflictError,
     build_feedback_event,
     feedback_event_request_hash,
     repository_event_bytes,
 )
-from _sphinx_ext._sphinx_feedback._service._bitbucket import submit_bitbucket_review
-from _sphinx_ext._sphinx_feedback._service._bitbucket_dc import change_path
-from _sphinx_ext._sphinx_feedback._service._config import (
+from .._service._bitbucket import submit_bitbucket_review
+from .._service._bitbucket_dc import change_path
+from .._service._config import (
     FeedbackServiceConfigError,
     load_service_config,
     parse_storage_targets,
 )
-from _sphinx_ext._sphinx_feedback._service._core import PageFeedbackService
-from _sphinx_ext._sphinx_feedback._service._forge import ProviderWriteError, event_path
-from _sphinx_ext._sphinx_feedback._service._gitlab import submit_gitlab_review
+from .._service._core import PageFeedbackService
+from .._service._forge import ProviderWriteError, event_path
+from .._service._gitlab import submit_gitlab_review
 
 FEEDBACK_ID = "feedback-" + "e" * 48
 BRANCH = "feedback/" + "e" * 48
@@ -48,7 +49,8 @@ BRANCH = "feedback/" + "e" * 48
 def event(rating=1):
     return build_feedback_event(
         {
-            "contract": "page.feedback-request.v1",
+            "contract": "page.feedback-request.v2",
+            "channel": "dev",
             "action": "submit",
             "site_id": "docs",
             "page_id": "guide/install",
@@ -567,7 +569,8 @@ def test_service_end_to_end_with_provider_pr_mode(forge):
     }
     service = PageFeedbackService(load_service_config(env), credential_env=env)
     request = {
-        "contract": "page.feedback-request.v1",
+        "contract": "page.feedback-request.v2",
+        "channel": "dev",
         "action": "submit",
         "site_id": "docs",
         "page_id": "guide/install",
@@ -639,7 +642,7 @@ def test_bitbucket_paged_history_fails_closed():
 
 def _dc_ops(fake, action):
     """Run ``action(ops)`` against *fake* with a Data Center adapter."""
-    from _sphinx_ext._sphinx_feedback._service._bitbucket_dc import (  # noqa: PLC0415
+    from .._service._bitbucket_dc import (  # noqa: PLC0415
         BitbucketDataCenterOps,
     )
 
@@ -654,14 +657,14 @@ def _dc_ops(fake, action):
 
 
 def test_config_selects_the_bitbucket_product_by_api_url():
-    from _sphinx_ext._sphinx_feedback._service._bitbucket import (  # noqa: PLC0415
+    from .._service._bitbucket import (  # noqa: PLC0415
         BitbucketOps,
         bitbucket_ops,
     )
-    from _sphinx_ext._sphinx_feedback._service._bitbucket_dc import (  # noqa: PLC0415
+    from .._service._bitbucket_dc import (  # noqa: PLC0415
         BitbucketDataCenterOps,
     )
-    from _sphinx_ext._sphinx_feedback._service._config import bitbucket_flavor  # noqa: PLC0415
+    from .._service._config import bitbucket_flavor  # noqa: PLC0415
 
     assert _target("bitbucket", api_url=DC_API + "/").api_url == DC_API
     assert bitbucket_flavor(DC_API) == "data-center"
@@ -843,3 +846,32 @@ def test_dc_change_shape_check_is_read_only():
     with pytest.raises(ProviderWriteError) as caught:
         _dc_ops(Unshaped(repo), lambda ops: ops.check_read_shapes(repo.heads["main"]))
     assert caught.value.code == "provider_shape_unexpected"
+
+
+class _CloseFails(httpx.AsyncByteStream):
+    """A response body that breaks part-way and then fails to close."""
+
+    async def __aiter__(self):
+        yield b'{"ok"'
+        raise httpx.ReadError("connection reset")
+
+    async def aclose(self) -> None:
+        raise RuntimeError("close failed for https://example.invalid/?token=canary-0003")
+
+
+def test_a_response_that_fails_to_close_keeps_the_error_and_logs_the_type(caplog):
+    from .._service import _forge
+    from .._service._forge import _bounded_json
+
+    async def run():
+        transport = httpx.MockTransport(lambda request: httpx.Response(200, stream=_CloseFails()))
+        async with httpx.AsyncClient(transport=transport) as client:
+            return await _bounded_json(client, "GET", "https://example.invalid/x", headers={})
+
+    caplog.set_level(logging.DEBUG, logger=_forge.__name__)
+    with pytest.raises(ProviderWriteError) as caught:
+        asyncio.run(run())
+    assert caught.value.code == "provider_transport_failed"  # the read error, not the close
+    logged = [r.getMessage() for r in caplog.records if r.name.endswith("_service._forge")]
+    assert logged == ["closing a provider response failed during cleanup (RuntimeError)"]
+    assert all("canary-0003" not in r.getMessage() and r.exc_info is None for r in caplog.records)

@@ -1,16 +1,18 @@
 from __future__ import annotations
 
-from ..._paths import RUNTIME_ROOT
+from ..._paths import RUNTIME_ROOT, proxy_guide
 
 import base64
 from datetime import timedelta
 import hashlib
 import json
 from pathlib import Path
+import sys
 
 import pytest
 from cryptography import x509
 from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.x509.oid import NameOID
 
@@ -306,6 +308,46 @@ def test_run157_next_governance_epoch_authorizes_from_recovered_root(tmp_path: P
     assert result["governance_epoch"] == 2
 
 
+def test_run157_advance_authorizes_from_the_verified_root_not_a_second_read(
+    tmp_path: Path, monkeypatch
+):
+    """A file swapped in the previous directory after it was verified is not used."""
+    setup = _recovered_setup(tmp_path)
+    candidate2 = run155._candidate_after(
+        tmp_path / "epoch2", setup["first_candidate"], setup["history_dir"]
+    )
+    sigs = run155._authorization_files(
+        tmp_path / "epoch2-sigs", candidate2, setup["replacement"], setup["replacement_private"]
+    )
+    previous = setup["activated"]
+    real = continuity.verify_continuity
+    swapped = []
+
+    def verify_then_swap(**kwargs):
+        result = real(**kwargs)
+        if not swapped:  # only the predecessor check, not the final one
+            for name in ("active-root.json", "release-root-continuity-bundle.json"):
+                (previous / name).write_text('{"swapped": true}', encoding="utf-8")
+            swapped.append(True)
+        return result
+
+    monkeypatch.setattr(continuity, "verify_continuity", verify_then_swap)
+    result = continuity.advance_governance(
+        previous_dir=previous,
+        governance_dir=candidate2,
+        authorization_signature_paths=sigs,
+        output_dir=tmp_path / "advanced",
+        expected_bootstrap_root_sha256=setup["pin"],
+        expected_recovery_root_sha256=setup["rr_pin"],
+        expected_attestation_root_sha256=[setup["ca_pin"]],
+        now=NOW,
+    )
+    # The swap happened, yet the epoch was authorized by the verified root.
+    assert swapped
+    assert result["authorizing_root_version"] == 2
+    assert result["governance_epoch"] == 2
+
+
 def test_run157_post_recovery_root_rotation_uses_recovered_old_threshold(tmp_path: Path):
     setup = _recovered_setup(tmp_path)
     candidate2 = run155._candidate_after(
@@ -496,8 +538,8 @@ def test_run157_outputs_contain_no_private_keys(tmp_path: Path):
 
 
 def test_run157_documentation_describes_recovered_continuity_and_x509_attestation():
-    guide = (SECURITY / "RELEASE_ROOT_CONTINUITY_GUIDE.md").read_text(encoding="utf-8")
-    gates = (SECURITY / "SECURITY_RELEASE_GATES.md").read_text(encoding="utf-8")
+    guide = (proxy_guide("security", "RELEASE_ROOT_CONTINUITY_GUIDE.md")).read_text(encoding="utf-8")
+    gates = (proxy_guide("security", "SECURITY_RELEASE_GATES.md")).read_text(encoding="utf-8")
     assert "Run 157" in guide and "X.509" in guide and "old recovered-root" in guide
     assert "Run 157" in gates and "recovered-root" in gates
 
@@ -589,3 +631,18 @@ def test_run157_embedded_attestation_trust_root_is_hash_rebound(tmp_path: Path):
     raw = base64.b64decode(doc["attestationTrustRoots"][0]["der"]); doc["attestationTrustRoots"][0]["der"] = base64.b64encode(raw[:-1] + bytes([raw[-1] ^ 1])).decode("ascii"); p.write_bytes(_canonical(doc))
     with pytest.raises(continuity.RootContinuityError):
         continuity.verify_continuity(output_dir=setup["activated"], expected_bootstrap_root_sha256=setup["pin"], expected_recovery_root_sha256=setup["rr_pin"], expected_attestation_root_sha256=[setup["ca_pin"]], now=NOW)
+
+
+def test_leaf_algorithm_names_the_supported_keys_and_rejects_the_rest():
+    assert continuity._leaf_algorithm(Ed25519PrivateKey.generate().public_key()) == "ed25519"
+    assert continuity._leaf_algorithm(ec.generate_private_key(ec.SECP256R1()).public_key()) == "ecdsa-p256"
+    for key in (ec.generate_private_key(ec.SECP384R1()).public_key(), object()):
+        with pytest.raises(continuity.RootContinuityError, match="LEAF_ALGORITHM_UNSUPPORTED"):
+            continuity._leaf_algorithm(key)
+
+
+def test_leaf_algorithm_surfaces_a_broken_cryptography_install(monkeypatch):
+    # A module set to None in sys.modules makes its import raise ImportError.
+    monkeypatch.setitem(sys.modules, "cryptography.hazmat.primitives.asymmetric.ed25519", None)
+    with pytest.raises(ImportError):
+        continuity._leaf_algorithm(object())

@@ -1,17 +1,18 @@
 # Authors: The scikit-plots developers
 # SPDX-License-Identifier: BSD-3-Clause
 """Run 147 — reproducible live Redis standalone/cluster CI boundary."""
+
 from __future__ import annotations
 
-# Canonical absolute imports, on purpose. This module also runs as a script:
-# the live-cluster test starts two worker processes with ``python <this file>
-# --worker-reserve ...``. A script has no parent package, so a relative import
-# fails there, in the worker, long after collection has succeeded.
-from scikitplot._externals._sphinx_ext._sphinx_ai_assistant.tests._paths import REPOSITORY_ROOT, RUNTIME_ROOT
+# The live-cluster test also runs this module in two worker processes. They
+# start it by its package name (``python -m <this module> --worker-reserve``,
+# see ``_worker_command``), never as a file: run as a file it would have no
+# parent package, and these relative imports would fail in the worker, long
+# after collection has succeeded.
+from ..._paths import REPOSITORY_ROOT, RUNTIME_ROOT
 
 import asyncio
 import binascii
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -24,14 +25,14 @@ import time
 
 import pytest
 
-from scikitplot._externals._sphinx_ext._sphinx_ai_assistant._hf_spaces_proxy._utils._provider_artifact import (
+from ...._hf_spaces_proxy._space._utils._provider_artifact import (
     PROVIDER_ARTIFACT_CONTRACT,
     ProviderArtifactError,
     ProviderArtifactGeneratorSpec,
     build_provider_artifact_receipt_from_digest,
     parse_provider_artifact_request,
 )
-from scikitplot._externals._sphinx_ext._sphinx_ai_assistant._hf_spaces_proxy._utils._provider_artifact_lifecycle import (
+from ...._hf_spaces_proxy._space._utils._provider_artifact_lifecycle import (
     RedisProviderArtifactLifecycleRegistry,
 )
 
@@ -87,8 +88,12 @@ class _RespRedis:
             encoded = []
             for part in parts:
                 value = part if isinstance(part, bytes) else str(part).encode()
-                encoded.append(b"$" + str(len(value)).encode() + b"\r\n" + value + b"\r\n")
-            writer.write(b"*" + str(len(encoded)).encode() + b"\r\n" + b"".join(encoded))
+                encoded.append(
+                    b"$" + str(len(value)).encode() + b"\r\n" + value + b"\r\n"
+                )
+            writer.write(
+                b"*" + str(len(encoded)).encode() + b"\r\n" + b"".join(encoded)
+            )
             await writer.drain()
             return await self._read(reader)
         finally:
@@ -100,7 +105,9 @@ class _RespRedis:
         if prefix == b"+":
             return (await reader.readline()).rstrip(b"\r\n")
         if prefix == b"-":
-            raise RuntimeError((await reader.readline()).decode(errors="replace").strip())
+            raise RuntimeError(
+                (await reader.readline()).decode(errors="replace").strip()
+            )
         if prefix == b":":
             return int((await reader.readline()).strip())
         if prefix == b"$":
@@ -149,9 +156,10 @@ def _free_cluster_ports(count: int) -> list[int]:
 
 
 def _required_binary(*, required_env: str) -> str:
-    explicit = os.environ.get("RUN147_REDIS_SERVER", "").strip() or os.environ.get(
-        "RUN146_REDIS_SERVER", ""
-    ).strip()
+    explicit = (
+        os.environ.get("RUN147_REDIS_SERVER", "").strip()
+        or os.environ.get("RUN146_REDIS_SERVER", "").strip()
+    )
     path = explicit or shutil.which("redis-server") or ""
     if path:
         return path
@@ -167,7 +175,9 @@ def _require_redis_py(*, required_env: str) -> None:
     except Exception:
         if os.environ.get(required_env, "").strip().lower() in _TRUE:
             pytest.fail(f"{required_env}=1 but redis-py cluster support is unavailable")
-        pytest.skip("redis-py unavailable; install the pinned proxy requirements for live CI")
+        pytest.skip(
+            "redis-py unavailable; install the pinned proxy requirements for live CI"
+        )
 
 
 class _ClusterNode:
@@ -247,12 +257,18 @@ async def _wait_until(predicate, *, timeout: float = 5.0, interval: float = 0.05
             last = exc
         await asyncio.sleep(interval)
     if last:
-        raise AssertionError(f"condition timed out after transient error: {type(last).__name__}")
+        raise AssertionError(
+            f"condition timed out after transient error: {type(last).__name__}"
+        )
     raise AssertionError("condition timed out")
 
 
 def _decode(value) -> str:
-    return value.decode("utf-8", errors="replace") if isinstance(value, bytes) else str(value)
+    return (
+        value.decode("utf-8", errors="replace")
+        if isinstance(value, bytes)
+        else str(value)
+    )
 
 
 async def _bootstrap_cluster(nodes: list[_ClusterNode]) -> dict[int, int]:
@@ -270,7 +286,9 @@ async def _bootstrap_cluster(nodes: list[_ClusterNode]) -> dict[int, int]:
         for client in clients:
             lines = [
                 line.split()
-                for line in _decode(await client.command("CLUSTER", "NODES")).splitlines()
+                for line in _decode(
+                    await client.command("CLUSTER", "NODES")
+                ).splitlines()
                 if line.strip()
             ]
             if len(lines) < len(clients):
@@ -286,7 +304,9 @@ async def _bootstrap_cluster(nodes: list[_ClusterNode]) -> dict[int, int]:
         # Redis accepts a single ADDSLOTS command with this bounded slot set.
         await client.command("CLUSTER", "ADDSLOTS", *range(start, end + 1))
 
-    master_ids = [_decode(await client.command("CLUSTER", "MYID")) for client in clients[:3]]
+    master_ids = [
+        _decode(await client.command("CLUSTER", "MYID")) for client in clients[:3]
+    ]
     for replica, master_id in zip(clients[3:], master_ids):
         await replica.command("CLUSTER", "REPLICATE", master_id)
 
@@ -318,16 +338,47 @@ def _slot_owner(slots, target: int) -> int:
     raise AssertionError("provider-artifact slot has no owner")
 
 
-def _worker_command(seed_port: int, lifecycle_id: str, sha: str, size: int) -> list[str]:
+def _worker_command(
+    seed_port: int, lifecycle_id: str, sha: str, size: int
+) -> list[str]:
+    # By package name, so the worker keeps this module's package (and its
+    # relative imports); _worker_env puts the checkout on PYTHONPATH.
     return [
         sys.executable,
-        str(_THIS),
+        "-m",
+        __spec__.name,
         "--worker-reserve",
         str(seed_port),
         lifecycle_id,
         sha,
         str(size),
     ]
+
+
+def _identity() -> dict[str, str]:
+    """Return the resolved files of this module and of the code under test.
+
+    A worker started by package name imports whichever ``scikitplot`` comes
+    first on its path. Where another copy is installed (a wheel, or an
+    editable install of another checkout), a worker could run that copy
+    and the race would still look green; each worker reports this identity
+    and the parent requires it to equal its own.
+    """
+    return {
+        "test": str(Path(__file__).resolve()),
+        "registry": str(
+            Path(
+                sys.modules[RedisProviderArtifactLifecycleRegistry.__module__].__file__
+            ).resolve()
+        ),
+    }
+
+
+def _assert_same_code(row: dict) -> None:
+    assert row.get("identity") == _identity(), (
+        "a worker ran another copy of the code: "
+        f"{row.get('identity')!r} != {_identity()!r}"
+    )
 
 
 def _worker_env() -> dict[str, str]:
@@ -338,20 +389,62 @@ def _worker_env() -> dict[str, str]:
     return env
 
 
-def test_run147_ci_entrypoint_and_container_are_fail_closed_and_version_matrixed() -> None:
+def test_workers_run_the_code_under_test(tmp_path) -> None:
+    """A worker imports this checkout's files, not an installed copy (no Redis needed).
+
+    The worker starts outside the checkout, as the race workers do: ``-m``
+    puts the working directory first on the path, which would otherwise
+    hide a missing ``PYTHONPATH`` whenever pytest runs from the checkout.
+    """
+    done = subprocess.run(
+        [sys.executable, "-m", __spec__.name, "--worker-identity"],
+        env=_worker_env(), cwd=tmp_path, capture_output=True, text=True,
+        timeout=60, check=False,
+    )  # fmt: skip
+    assert done.returncode == 0, done.stderr
+    _assert_same_code(json.loads(done.stdout.strip().splitlines()[-1]))
+
+
+def test_a_worker_on_another_copy_fails_the_check() -> None:
+    mine = _identity()
+    assert set(mine) == {"test", "registry"}
+    assert Path(mine["test"]) == Path(__file__).resolve()
+    assert Path(mine["registry"]).name == "_provider_artifact_lifecycle.py"
+    _assert_same_code({"ok": True, "identity": dict(mine)})
+    other = "/site-packages/other/"
+    for row in (
+        {"identity": {**mine, "registry": other + "_provider_artifact_lifecycle.py"}},
+        {"identity": {**mine, "test": other + "test_run_redis_chaos.py"}},
+        {"ok": True},
+    ):
+        with pytest.raises(AssertionError, match="another copy"):
+            _assert_same_code(row)
+
+
+def test_run147_ci_entrypoint_and_container_are_fail_closed_and_version_matrixed() -> (
+    None
+):
     runner = (_CI / "run_redis_chaos.py").read_text(encoding="utf-8")
     dockerfile = (_CI / "redis-chaos.Dockerfile").read_text(encoding="utf-8")
-    github = (_CI / "github-actions.redis-chaos.reference.yml").read_text(encoding="utf-8")
+    github = (_CI / "github-actions.redis-chaos.reference.yml").read_text(
+        encoding="utf-8"
+    )
     circle = (_CI / "circleci.redis-chaos.reference.yml").read_text(encoding="utf-8")
     assert "_SUPPORTED_REDIS_MAJORS = {7, 8}" in runner
-    assert 'RUN146_REDIS_CHAOS_REQUIRED\"] = \"1\"' in runner
-    assert 'RUN147_REDIS_CLUSTER_REQUIRED\"] = \"1\"' in runner
+    assert 'RUN146_REDIS_CHAOS_REQUIRED"] = "1"' in runner
+    assert 'RUN147_REDIS_CLUSTER_REQUIRED"] = "1"' in runner
     assert "redis.asyncio.cluster import RedisCluster" in runner
     assert "ARG REDIS_IMAGE=redis:8.2.9-bookworm" in dockerfile
     assert "redis:7.4.11-bookworm" in github and "redis:8.2.9-bookworm" in github
-    assert "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1" in github
+    assert (
+        "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1" in github
+    )
     assert "actions/checkout@v" not in github
-    assert "--mode all" in github and "--read-only" in github and "--cap-drop ALL" in github
+    assert (
+        "--mode all" in github
+        and "--read-only" in github
+        and "--cap-drop ALL" in github
+    )
     assert "redis:7.4.11-bookworm" in circle and "redis:8.2.9-bookworm" in circle
     assert "--mode all" in circle and "--security-opt no-new-privileges" in circle
 
@@ -361,18 +454,28 @@ def test_run147_cluster_port_allocator_bounds_client_and_bus_ports() -> None:
     assert len(set(ports)) == 6
     assert all(20000 <= port < 45000 for port in ports)
     assert all(port + 10000 <= 65535 for port in ports)
-    assert all(_port_available(port) and _port_available(port + 10000) for port in ports)
+    assert all(
+        _port_available(port) and _port_available(port + 10000) for port in ports
+    )
 
 
-def test_run147_ci_runner_is_standard_library_importable_without_redis_runtime() -> None:
-    path = _CI / "run_redis_chaos.py"
-    spec = importlib.util.spec_from_file_location("run147_redis_ci", path)
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+def test_run147_ci_runner_is_standard_library_importable_without_redis_runtime() -> (
+    None
+):
+    from ...._hf_spaces_proxy.ci import run_redis_chaos as module
+
     assert module._SUPPORTED_REDIS_MAJORS == {7, 8}
     assert module._extension_root() == _EXTENSION
     assert module._repo_pythonpath() == REPOSITORY_ROOT
+    # Started the way CI starts it: a fresh, isolated process with only the
+    # standard library, through the proxy's bootstrap.
+    done = subprocess.run(
+        [sys.executable, "-I", str(_EXTENSION / "_hf_spaces_proxy" / "gate.py"),
+         "ci.run_redis_chaos", "--help"],
+        capture_output=True, text=True, timeout=60, check=False,
+    )  # fmt: skip
+    assert done.returncode == 0, done.stderr
+    assert "usage" in done.stdout.lower()
 
 
 def test_live_standalone_ci_requires_real_server_and_executes_actual_lua() -> None:
@@ -429,6 +532,9 @@ def test_live_cluster_six_nodes_cross_process_race_and_primary_failover() -> Non
                 subprocess.Popen(
                     _worker_command(seed, lifecycle_id, output_sha, output_size),
                     env=env,
+                    # Outside the checkout, so only PYTHONPATH decides which
+                    # copy of the code the worker imports.
+                    cwd=root,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE,
                     text=True,
@@ -439,7 +545,9 @@ def test_live_cluster_six_nodes_cross_process_race_and_primary_failover() -> Non
             for proc in workers:
                 stdout, stderr = proc.communicate(timeout=5.0)
                 assert proc.returncode in {0, 3}, stderr
-                rows.append(json.loads(stdout.strip().splitlines()[-1]))
+                row = json.loads(stdout.strip().splitlines()[-1])
+                _assert_same_code(row)
+                rows.append(row)
             winners = [row for row in rows if row.get("ok")]
             losers = [row for row in rows if not row.get("ok")]
             assert len(winners) == 1 and len(losers) == 1
@@ -511,13 +619,23 @@ def _reserve_worker(seed_port: int, lifecycle_id: str, sha: str, size: int) -> i
             )
             print(
                 json.dumps(
-                    {"ok": True, "reservation_id": reservation, "ids": list(ids)},
+                    {
+                        "ok": True,
+                        "reservation_id": reservation,
+                        "ids": list(ids),
+                        "identity": _identity(),
+                    },
                     sort_keys=True,
                 )
             )
             return 0
         except ProviderArtifactError as exc:
-            print(json.dumps({"ok": False, "error": str(exc)}, sort_keys=True))
+            print(
+                json.dumps(
+                    {"ok": False, "error": str(exc), "identity": _identity()},
+                    sort_keys=True,
+                )
+            )
             return 3
         finally:
             await registry.close()
@@ -526,10 +644,15 @@ def _reserve_worker(seed_port: int, lifecycle_id: str, sha: str, size: int) -> i
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--worker-identity"]:
+        print(json.dumps({"identity": _identity()}, sort_keys=True))
+        raise SystemExit(0)
     if len(sys.argv) == 6 and sys.argv[1] == "--worker-reserve":
         raise SystemExit(
             _reserve_worker(
                 int(sys.argv[2]), sys.argv[3], sys.argv[4], int(sys.argv[5])
             )
         )
-    raise SystemExit("test module is only executable in --worker-reserve mode")
+    raise SystemExit(
+        "test module is only executable in --worker-reserve or --worker-identity mode"
+    )

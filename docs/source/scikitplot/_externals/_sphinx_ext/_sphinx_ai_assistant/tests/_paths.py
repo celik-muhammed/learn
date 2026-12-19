@@ -7,7 +7,9 @@ count; that makes directory refactors silently change what a test exercises.
 """
 from __future__ import annotations
 
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
+
+import pytest
 
 TESTS_ROOT = Path(__file__).resolve().parent
 RUNTIME_ROOT = TESTS_ROOT.parent
@@ -44,16 +46,49 @@ def _find_docs_source_root() -> Path | None:
 DOCS_SOURCE_ROOT = _find_docs_source_root()
 
 
+#: Why a test that needs the repository plane skips outside a checkout.
+NO_CHECKOUT_REASON = (
+    "AI-assistant tests that read repository files need a repository/workspace "
+    "root containing both 'scikitplot/' and 'maintenances/'; none is an "
+    "ancestor of this runtime (an installed package or a documentation checkout)."
+)
+
+
 # Repository root is the nearest ancestor that owns both runtime and
 # maintenance planes.  The extracted maintenance workspace uses this layout too.
 def _find_repository_root() -> Path:
+    """
+    Return the checkout that owns both the runtime and the maintenance plane.
+
+    Returns
+    -------
+    pathlib.Path
+        The nearest ancestor of the runtime holding ``scikitplot/`` and
+        ``maintenances/``.
+
+    Raises
+    ------
+    pytest.skip.Exception
+        When no ancestor holds both, with :data:`NO_CHECKOUT_REASON`.
+
+    Notes
+    -----
+    **User notes.** An installed wheel ships these tests without the
+    maintenance plane; there the tests that read repository files skip with
+    the reason instead of failing collection. A checkout (and an unpacked
+    sdist, which carries ``maintenances/``) resolves and runs them, and a
+    maintenance file missing from a checkout still fails the test that reads it.
+
+    **Developer notes.** Importing a lazy name (``from ._paths import
+    MAINTENANCE_ROOT``) resolves it, so this runs at module import as often as
+    inside a test; ``allow_module_level=True`` makes the skip valid in both
+    places. The answer comes only from what is on disk, never from the depth
+    of this file.
+    """
     for candidate in (RUNTIME_ROOT, *RUNTIME_ROOT.parents):
         if (candidate / "scikitplot").is_dir() and (candidate / "maintenances").is_dir():
             return candidate
-    raise RuntimeError(
-        "AI-assistant tests require a repository/workspace root containing both "
-        "'scikitplot/' and 'maintenances/'; do not infer ownership from parent depth."
-    )
+    pytest.skip(NO_CHECKOUT_REASON, allow_module_level=True)
 
 
 def _maintenance_root() -> Path:
@@ -67,18 +102,78 @@ def _maintenance_root() -> Path:
 
 
 def _skill_root() -> Path:
+    # The development skill ships in the scikitplot-dev plugin; the old
+    # top-level ``skills/`` folder is gone.
     return (
         __getattr__("REPOSITORY_ROOT")
+        / "plugins"
+        / "scikitplot-dev"
         / "skills"
         / "scikitplot-sphinx-ai-assistant-dev"
     )
+
+
+def _inside_part(part: str) -> bool:
+    """
+    Return whether *part* names something inside a folder on every platform.
+
+    ``Path.is_absolute`` is not enough: on Windows ``"/etc"`` and ``"C:x"`` are
+    not absolute, yet joining either leaves the folder (to the drive root, or to
+    another drive). A part is refused when either path flavour sees a drive or
+    root in it, or when it climbs with ``..``.
+    """
+    if not isinstance(part, str) or not part:
+        return False
+    for flavour in (PurePosixPath, PureWindowsPath):
+        pure = flavour(part)
+        if pure.anchor or ".." in pure.parts:
+            return False
+    return True
+
+
+def proxy_guide(*parts: str) -> Path:
+    """
+    Return a maintainer guide of the HF Spaces proxy.
+
+    Parameters
+    ----------
+    *parts : str
+        The guide's path below the proxy's maintenance folder, for example
+        ``("security", "RELEASE_EVIDENCE_GUIDE.md")``.
+
+    Returns
+    -------
+    pathlib.Path
+        ``<maintenance root>/_hf_spaces_proxy/<parts...>``.
+
+    Raises
+    ------
+    pytest.skip.Exception
+        Outside a checkout, with :data:`NO_CHECKOUT_REASON`.
+    ValueError
+        If no part is given, or a part is absolute or climbs with ``..``.
+
+    Notes
+    -----
+    **User notes.** The release-gate guides are maintainer documents: they
+    live in ``maintenances/``, not in the installed library. A test that reads
+    one calls this inside the test, so in a wheel only that test skips while
+    the gate's own tests still run.
+
+    **Developer notes.** A missing guide in a checkout is not a skip: reading
+    the returned path fails the test.
+    """
+    if not parts or not all(_inside_part(part) for part in parts):
+        raise ValueError(f"proxy_guide needs relative parts inside the folder, got {parts!r}")
+    return __getattr__("MAINTENANCE_ROOT") / "_hf_spaces_proxy" / Path(*parts)
 
 
 # The repository-plane authorities are resolved on first use rather than at
 # import. A documentation checkout has no ``maintenances/`` plane; resolving
 # eagerly made every test module that imports this file fail there, including
 # the ones that only need ``RUNTIME_ROOT``. A test that does need the
-# maintenance plane still gets the same RuntimeError, at the point it asks.
+# maintenance plane skips with ``NO_CHECKOUT_REASON`` at the point it asks
+# (importing the name is asking).
 _LAZY = {
     "REPOSITORY_ROOT": _find_repository_root,
     "MAINTENANCE_ROOT": _maintenance_root,
@@ -108,9 +203,11 @@ def __dir__() -> list[str]:
 __all__ = [
     "DOCS_SOURCE_ROOT",
     "MAINTENANCE_ROOT",
+    "NO_CHECKOUT_REASON",
     "REPOSITORY_ROOT",
     "RUNTIME_ROOT",
     "SKILL_ROOT",
     "STACK_ROOT",
     "TESTS_ROOT",
+    "proxy_guide",
 ]

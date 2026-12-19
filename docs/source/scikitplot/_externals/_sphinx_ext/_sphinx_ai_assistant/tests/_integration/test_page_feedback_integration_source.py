@@ -20,7 +20,7 @@ import pytest
 from .. import _paths
 from .._paths import DOCS_SOURCE_ROOT, RUNTIME_ROOT, STACK_ROOT
 
-PROXY_APP = RUNTIME_ROOT / "_hf_spaces_proxy" / "app.py"
+PROXY_APP = RUNTIME_ROOT / "_hf_spaces_proxy" / "_space" / "_server.py"
 GENERIC_FEEDBACK_AGGREGATE = (
     STACK_ROOT / "_sphinx_feedback" / "_static" / "page-feedback-aggregate.json"
 )
@@ -94,7 +94,9 @@ def test_library_site_feedback_is_served_by_the_proxy():
     assert not selector.startswith("/")
     snapshot = json.loads((conf.parent / selector).read_text(encoding="utf-8"))
     assert snapshot["site_id"] == site_id
-    assert snapshot["contract"] == "page.feedback-aggregate.v3"
+    assert snapshot["contract"] == "page.feedback-aggregate.v4"
+    # The library's development docs build channel ``dev`` (release 0.5.devN).
+    assert snapshot["channel"] == "dev"
 
 
 
@@ -106,7 +108,7 @@ def test_site_feedback_counter_reads_the_embedded_snapshot():
     assert not (DOCS_SOURCE_ROOT / "_feedback" / "page-feedback-aggregate.json").exists()
 
 
-def test_generic_feedback_snapshot_is_the_complete_v3_reviewed_one():
+def test_generic_feedback_snapshot_is_the_complete_v4_reviewed_one():
     assert GENERIC_FEEDBACK_AGGREGATE.is_file()
     # Reviewed event PRs still use docs/source/_feedback/pages/...; moving the
     # build snapshot must not redirect submission/review storage into _static.
@@ -114,8 +116,9 @@ def test_generic_feedback_snapshot_is_the_complete_v3_reviewed_one():
 
     payload = json.loads(GENERIC_FEEDBACK_AGGREGATE.read_text(encoding="utf-8"))
     assert payload == {
+        "channel": "latest",
         "complete": True,
-        "contract": "page.feedback-aggregate.v3",
+        "contract": "page.feedback-aggregate.v4",
         "pages": {},
         "site_id": "scikit-plots-learn",
     }

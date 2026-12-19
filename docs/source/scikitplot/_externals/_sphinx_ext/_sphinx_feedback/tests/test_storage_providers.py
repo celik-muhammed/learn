@@ -21,24 +21,24 @@ import types
 import httpx
 import pytest
 
-from _sphinx_ext._sphinx_feedback._contracts import (
+from .._contracts import (
     FeedbackConflictError,
     build_feedback_event,
     feedback_request_hash,
 )
-from _sphinx_ext._sphinx_feedback._service._config import (
+from .._service._config import (
     FeedbackServiceConfigError,
     StorageTarget,
     load_service_config,
     parse_storage_targets,
 )
-from _sphinx_ext._sphinx_feedback._service._core import (
+from .._service._core import (
     FeedbackServiceUnavailable,
     PageFeedbackService,
 )
-from _sphinx_ext._sphinx_feedback._service._git import event_relative_path
-from _sphinx_ext._sphinx_feedback._service._github import _event_path
-from _sphinx_ext._sphinx_feedback._service._webhook import (
+from .._service._git import event_relative_path
+from .._service._github import _event_path
+from .._service._webhook import (
     DELIVERY_CONTRACT,
     SIGNATURE_HEADER,
     verify,
@@ -49,7 +49,8 @@ SECRET = "webhook-signing-secret"  # noqa: S105 - test value
 
 def request(feedback_id="feedback-" + "1" * 48, *, rating=1, comment=""):
     payload = {
-        "contract": "page.feedback-request.v1",
+        "contract": "page.feedback-request.v2",
+        "channel": "dev",
         "action": "submit",
         "site_id": "docs",
         "page_id": "guide/install",
@@ -456,7 +457,7 @@ def test_github_enterprise_api_url_and_review_host(tmp_path):
 
 
 def test_github_enterprise_refuses_review_urls_on_another_host():
-    from _sphinx_ext._sphinx_feedback._service._github import (  # noqa: PLC0415
+    from .._service._github import (  # noqa: PLC0415
         ProviderWriteError,
         _review_url,
         _web_authority,

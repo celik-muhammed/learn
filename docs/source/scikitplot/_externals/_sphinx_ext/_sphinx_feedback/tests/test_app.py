@@ -3,17 +3,18 @@ from __future__ import annotations
 import asyncio
 import json
 
-from _sphinx_ext._sphinx_feedback._service.app import (
+from .._service._config import load_service_config
+from .._service.app import (
     FeedbackASGIApp,
     parse_allowed_origins,
     parse_trusted_proxy_cidrs,
 )
-from _sphinx_ext._sphinx_feedback._service._config import load_service_config
 
 
 def payload(*, rating=1, feedback_id="feedback-" + "a" * 48):
     return {
-        "contract": "page.feedback-request.v1",
+        "contract": "page.feedback-request.v2",
+        "channel": "dev",
         "action": "submit",
         "site_id": "docs",
         "page_id": "guide/install",
@@ -151,7 +152,7 @@ def test_allowed_origins_reject_paths_queries_credentials_and_insecure_remote_ht
 def test_duplicate_json_fields_are_rejected_before_rate_limit(tmp_path):
     app = sqlite_app(tmp_path, rate=1)
     raw = (
-        b'{"contract":"page.feedback-request.v1","contract":"page.feedback-request.v1",'
+        b'{"contract":"page.feedback-request.v2","contract":"page.feedback-request.v2",'
         b'"action":"submit","site_id":"docs","page_id":"guide/install",'
         b'"feedback_id":"feedback-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",'
         b'"rating":1,"mode":"quick","contributor":{"display_name":""}}'

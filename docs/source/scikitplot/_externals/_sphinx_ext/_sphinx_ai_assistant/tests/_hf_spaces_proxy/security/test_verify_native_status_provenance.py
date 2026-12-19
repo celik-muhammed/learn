@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from ..._paths import RUNTIME_ROOT
+from ..._paths import RUNTIME_ROOT, proxy_guide
 from ..._platform import RUNS_A_SCRIPT_BY_ITS_FIRST_LINE
 
 import base64
@@ -418,8 +418,8 @@ def test_run159_initialization_is_deterministic(tmp_path: Path):
 
 
 def test_run159_documentation_describes_native_status_and_anti_equivocation():
-    guide = (SECURITY / "RELEASE_NATIVE_STATUS_GUIDE.md").read_text(encoding="utf-8")
-    gates = (SECURITY / "SECURITY_RELEASE_GATES.md").read_text(encoding="utf-8")
+    guide = (proxy_guide("security", "RELEASE_NATIVE_STATUS_GUIDE.md")).read_text(encoding="utf-8")
+    gates = (proxy_guide("security", "SECURITY_RELEASE_GATES.md")).read_text(encoding="utf-8")
     assert "Run 159" in guide and "OCSP" in guide and "CRL" in guide and "equivocation" in guide.lower() and "offline" in guide.lower()
     assert "Run 159" in gates and "native status" in gates.lower()
 
@@ -766,3 +766,16 @@ def test_run159_rejects_ocsp_revocation_time_after_this_update(tmp_path: Path):
             output_dir=tmp_path / "bad",
             now=NOW,
         )
+
+
+def test_run159_a_fault_while_checking_an_issuer_is_not_read_as_a_wrong_issuer(tmp_path: Path, monkeypatch):
+    real = native.lifecycle.continuity._verify_cert_signature
+
+    def broken(cert, issuer_public, code):
+        if code == "NATIVE_LEAF_CA":  # only the issuer-candidate loop
+            raise TypeError("verifier bug")
+        return real(cert, issuer_public, code)
+
+    monkeypatch.setattr(native.lifecycle.continuity, "_verify_cert_signature", broken)
+    with pytest.raises(TypeError, match="verifier bug"):
+        _init_native(tmp_path)

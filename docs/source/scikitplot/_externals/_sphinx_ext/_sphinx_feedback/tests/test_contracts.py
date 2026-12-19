@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from _sphinx_ext._sphinx_feedback._contracts import (
+from .._contracts import (
     EVENT_CONTRACT,
     FeedbackValidationError,
     build_feedback_event,
@@ -15,6 +15,7 @@ from _sphinx_ext._sphinx_feedback._contracts import (
     feedback_event_request_hash,
     feedback_request_from_event,
     feedback_request_hash,
+    normalize_channel,
     page_digest,
     parse_feedback_event,
     parse_feedback_request,
@@ -24,9 +25,10 @@ from _sphinx_ext._sphinx_feedback._contracts import (
 
 def request(**overrides):
     payload = {
-        "contract": "page.feedback-request.v1",
+        "contract": "page.feedback-request.v2",
         "action": "submit",
         "site_id": "docs-site",
+        "channel": "dev",
         "page_id": "guide/install",
         "feedback_id": "feedback-" + "a" * 48,
         "rating": 1,
@@ -131,8 +133,8 @@ def test_public_credit_reserves_anonymous_system_sentinel(credit):
 def test_wire_decoder_maps_pathological_integer_to_contract_error():
     huge = "9" * 5000
     raw = (
-        '{"contract":"page.feedback-request.v1","action":"submit",'
-        '"site_id":"docs-site","page_id":"guide/install",'
+        '{"contract":"page.feedback-request.v2","action":"submit",'
+        '"site_id":"docs-site","channel":"dev","page_id":"guide/install",'
         '"feedback_id":"feedback-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",'
         f'"rating":{huge},"mode":"quick","contributor":{{"display_name":""}}}}'
     ).encode("ascii")
@@ -175,6 +177,7 @@ def test_event_projection_contains_no_implicit_identity_fields():
     assert event == {
         "contract": EVENT_CONTRACT,
         "site_id": "docs-site",
+        "channel": "dev",
         "page_id": "guide/install",
         "feedback": {
             "id": "feedback-" + "a" * 48,
@@ -240,7 +243,7 @@ def test_repository_event_bytes_are_pretty_without_changing_canonical_identity()
 
 def test_durable_event_decoder_rejects_duplicate_keys_and_nonfinite_json():
     duplicate = (
-        b'{"contract":"page.feedback-event.v1","site_id":"docs-site",'
+        b'{"contract":"page.feedback-event.v2","site_id":"docs-site",'
         b'"page_id":"guide/install","feedback":{"id":'
         b'"feedback-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",'
         b'"rating":1,"rating":-1,"mode":"quick","contributor":"Anonymous"}}'
@@ -249,7 +252,7 @@ def test_durable_event_decoder_rejects_duplicate_keys_and_nonfinite_json():
         decode_feedback_event(duplicate)
 
     nonfinite = (
-        b'{"contract":"page.feedback-event.v1","site_id":"docs-site",'
+        b'{"contract":"page.feedback-event.v2","site_id":"docs-site",'
         b'"page_id":"guide/install","feedback":{"id":'
         b'"feedback-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",'
         b'"rating":NaN,"mode":"quick","contributor":"Anonymous"}}'
@@ -279,8 +282,8 @@ def test_2000_non_ascii_codepoints_fit_canonical_request_limit():
 
 def test_wire_decoder_rejects_duplicate_keys_and_nonfinite_json():
     duplicate = (
-        b'{"contract":"page.feedback-request.v1","action":"submit",'
-        b'"site_id":"docs-site","page_id":"guide/install",'
+        b'{"contract":"page.feedback-request.v2","action":"submit",'
+        b'"site_id":"docs-site","channel":"dev","page_id":"guide/install",'
         b'"feedback_id":"feedback-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",'
         b'"rating":1,"rating":-1,"mode":"quick","contributor":{"display_name":""}}'
     )
@@ -288,8 +291,8 @@ def test_wire_decoder_rejects_duplicate_keys_and_nonfinite_json():
         decode_feedback_request(duplicate)
 
     nonfinite = (
-        b'{"contract":"page.feedback-request.v1","action":"submit",'
-        b'"site_id":"docs-site","page_id":"guide/install",'
+        b'{"contract":"page.feedback-request.v2","action":"submit",'
+        b'"site_id":"docs-site","channel":"dev","page_id":"guide/install",'
         b'"feedback_id":"feedback-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",'
         b'"rating":NaN,"mode":"quick","contributor":{"display_name":""}}'
     )
@@ -322,3 +325,58 @@ def test_event_inverse_projection_preserves_request_commitment():
         event = build_feedback_event(req)
         assert feedback_request_from_event(event) == normalized
         assert feedback_event_request_hash(event) == feedback_request_hash(normalized)
+
+
+@pytest.mark.parametrize("channel", ["dev", "0.5", "0.10", "v1_2-rc.1", "a" * 64])
+def test_channel_accepts_one_exact_lower_case_spelling(channel):
+    assert normalize_channel(channel) == channel
+
+
+@pytest.mark.parametrize(
+    "channel",
+    ["", "Dev", " dev", "dev ", "-dev", "dev.", ".", "..", "a/b", "a\\b", "a" * 65,
+     "d\u00e9v", None, 5, b"dev"],
+)
+def test_channel_refuses_every_other_spelling(channel):
+    with pytest.raises(FeedbackValidationError) as info:
+        normalize_channel(channel)
+    assert info.value.code == "invalid_channel"
+
+
+def test_request_requires_one_valid_channel():
+    payload = request()
+    del payload["channel"]
+    for bad in (payload, request(channel=""), request(channel="Dev"), request(channel=None),
+                request(channel="0.5/../x")):
+        with pytest.raises(FeedbackValidationError) as info:
+            parse_feedback_request(bad)
+        assert info.value.code == "invalid_channel"
+
+
+def test_v1_request_and_event_contracts_are_refused():
+    with pytest.raises(FeedbackValidationError) as info:
+        parse_feedback_request(request(contract="page.feedback-request.v1"))
+    assert info.value.code == "unsupported_contract"
+    event = build_feedback_event(request())
+    event["contract"] = "page.feedback-event.v1"
+    with pytest.raises(FeedbackValidationError, match="Unsupported feedback event contract"):
+        parse_feedback_event(event)
+
+
+def test_event_requires_its_channel():
+    event = build_feedback_event(request())
+    del event["channel"]
+    with pytest.raises(FeedbackValidationError) as info:
+        parse_feedback_event(event)
+    assert info.value.code == "invalid_channel"
+
+
+def test_channel_is_part_of_the_event_and_its_commitment():
+    dev, release = request(channel="dev"), request(channel="0.5")
+    assert build_feedback_event(release)["channel"] == "0.5"
+    assert feedback_request_from_event(build_feedback_event(release)) == (
+        parse_feedback_request(release)
+    )
+    # The same feedback id on two channels is two different requests: a
+    # retry can never be replayed into another docs line.
+    assert feedback_request_hash(dev) != feedback_request_hash(release)

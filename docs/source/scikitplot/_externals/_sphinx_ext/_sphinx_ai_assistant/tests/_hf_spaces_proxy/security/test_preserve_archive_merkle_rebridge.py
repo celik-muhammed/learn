@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from ..._paths import RUNTIME_ROOT
+from ..._paths import RUNTIME_ROOT, proxy_guide
 
 import base64
 import copy
@@ -150,6 +150,25 @@ def test_run168_verify_preserved_output(base, tmp_path):
     out = tmp_path / "out"; _preserve(base, out)
     result = rec.verify_recovery_archive(output_dir=out, now=NOW)
     assert result["ok"] and result["sequence"] == 5 and result["rebridge_sequence"] == 2
+
+
+@pytest.mark.parametrize(
+    "mutate, code",
+    [
+        (lambda m: m.append(dict(m[0])), "MEMBERSHIP_NOT_NORMALIZED|MEMBERSHIP_IDENTITY_REUSE"),
+        (lambda m: m[0].update(verifierOperator=m[0]["archiveOperator"]), "AUTHORITY_PLANE_OVERLAP|NOT_NORMALIZED|QUORUM"),
+        (lambda m: m.pop(), "MEMBERSHIP_INVALID"),
+    ],
+)
+def test_run168_a_rehashed_checkpoint_still_obeys_the_membership_rules(base, tmp_path, mutate, code):
+    """The checkpoint head is a plain digest: a forger can recompute it, not the rules."""
+    out = tmp_path / "out"; _preserve(base, out)
+    cp, _ = _checkpoint(out)
+    mutate(cp["archiveMembership"])
+    body = {k: v for k, v in cp.items() if k != "recoveryCheckpointHeadSha256"}
+    cp["recoveryCheckpointHeadSha256"] = rec._checkpoint_head(body)
+    with pytest.raises(rec.ArchiveMerkleRecoveryError, match=code):
+        rec._verify_checkpoint(cp)
 
 
 def test_run168_create_only_present_retry_produces_same_checkpoint(base, tmp_path):
@@ -322,11 +341,11 @@ def test_run168_input_drift_detected_before_commit(base, tmp_path, monkeypatch):
 
 
 def test_run168_documentation_and_release_gates_are_wired():
-    guide = SEC / "RELEASE_ARCHIVE_MERKLE_RECOVERY_GUIDE.md"
+    guide = proxy_guide("security", "RELEASE_ARCHIVE_MERKLE_RECOVERY_GUIDE.md")
     assert guide.exists()
     text = guide.read_text(encoding="utf-8").lower()
     for phrase in ("run 168", "out-of-band", "equivocation", "rollback", "recovered-active-archive-merkle-authority.json"):
         assert phrase in text
-    gates = (SEC / "SECURITY_RELEASE_GATES.md").read_text(encoding="utf-8").lower()
-    evidence = (SEC / "RELEASE_EVIDENCE_GUIDE.md").read_text(encoding="utf-8").lower()
+    gates = (proxy_guide("security", "SECURITY_RELEASE_GATES.md")).read_text(encoding="utf-8").lower()
+    evidence = (proxy_guide("security", "RELEASE_EVIDENCE_GUIDE.md")).read_text(encoding="utf-8").lower()
     assert "run 168" in gates and "run 168" in evidence

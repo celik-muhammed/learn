@@ -18,11 +18,9 @@ PROXY = ROOT / "_hf_spaces_proxy"
 MODEL = ROOT / "_hf_spaces_model"
 WORKER = ROOT / "_cf_worker" / "index.js"
 DEV_PROXY = MAINTENANCE_ROOT / "_maintenance" / "tools" / "dev_proxy.py"
-if str(PROXY) not in sys.path:
-    sys.path.insert(0, str(PROXY))
 
-proxy = importlib.import_module("app")
-shared = importlib.import_module("_utils._shared_logic")
+from ..._hf_spaces_proxy._space import _server as proxy
+from ..._hf_spaces_proxy._space._utils import _shared_logic as shared
 
 
 def _request(*, headers: list[tuple[bytes, bytes]] | None = None, chunks: list[bytes] | None = None, client=("203.0.113.7", 1234)):
@@ -54,6 +52,7 @@ def test_hf_default_cors_is_exact_and_browser_denial_happens_before_handler():
     assert proxy._DEFAULT_ALLOWED_ORIGINS == (
         "https://scikit-plots.github.io",
         "https://scikit-plots-learn.readthedocs.io",
+        "https://sphinx-ai-learn-template.readthedocs.io",
     )
     assert proxy._allowed_origins != ["*"]
     with TestClient(proxy.app) as client:
@@ -130,7 +129,7 @@ def test_forwarded_identity_is_default_deny_and_shared_helper(monkeypatch):
     # text before four named log events; it rotted when the legacy feedback
     # route was replaced by page feedback and feedback review, and it never
     # covered the routes added since.
-    tree = ast.parse((PROXY / "app.py").read_text(encoding="utf-8"))
+    tree = ast.parse((PROXY / "_space" / "_server.py").read_text(encoding="utf-8"))
     functions = {
         node.name: node
         for node in ast.walk(tree)
@@ -167,6 +166,18 @@ def test_forwarded_identity_is_default_deny_and_shared_helper(monkeypatch):
     )
     assert readers == ["_client_ip"], readers
 
+    # Module-level constant identities, allowed only for deployment-wide caps.
+    deployment_wide = {
+        node.targets[0].id: node.value.value
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and len(node.targets) == 1
+        and isinstance(node.targets[0], ast.Name)
+        and node.targets[0].id == "_PAID_IDENTITY"
+        and isinstance(node.value, ast.Constant)
+    }
+    assert deployment_wide == {"_PAID_IDENTITY": "deployment"}
+
     seen_scopes: set[str] = set()
     for name, function in functions.items():
         for call in ast.walk(function):
@@ -177,7 +188,11 @@ def test_forwarded_identity_is_default_deny_and_shared_helper(monkeypatch):
             ):
                 continue
             identity = call.args[2]
-            if isinstance(identity, ast.Name):
+            if isinstance(identity, ast.Name) and identity.id in deployment_wide:
+                # A deployment-wide counter (the spend guard) has one fixed
+                # identity on purpose, so rotating addresses cannot split it.
+                assert deployment_wide[identity.id] == "deployment", name
+            elif isinstance(identity, ast.Name):
                 sources = [
                     assign.value
                     for assign in ast.walk(function)
@@ -194,13 +209,13 @@ def test_forwarded_identity_is_default_deny_and_shared_helper(monkeypatch):
             scopes = [kw.value.value for kw in call.keywords if kw.arg == "scope"]
             assert len(scopes) == 1, f"{name}: a rate-limit call names exactly one scope"
             seen_scopes.add(scopes[0])
-    assert {"chat", "contribution", "share", "page-feedback", "feedback-review"} <= seen_scopes
+    assert {"chat", "contribution", "share", "page-feedback", "feedback-review", "paid-requests"} <= seen_scopes
     # The legacy Assistant-feedback route is retired, not renamed.
     assert "feedback" not in seen_scopes
 
 
 def test_all_hf_public_body_routes_use_the_streaming_gate():
-    src = (PROXY / "app.py").read_text(encoding="utf-8")
+    src = (PROXY / "_space" / "_server.py").read_text(encoding="utf-8")
     assert "await request.body()" not in src
     assert "request.stream()" in src
     assert "return await _read_limited_body(request, MAX_BODY_BYTES" in src
@@ -294,7 +309,7 @@ def test_dev_proxy_is_loopback_plus_exact_origin_and_prebuffer_content_length_ga
 def test_discovery_default_reports_same_cors_policy_as_runtime(monkeypatch):
     monkeypatch.delenv("ALLOWED_ORIGINS", raising=False)
     # Source-level assertion prevents a reload from disturbing the shared app module.
-    src = (PROXY / "_utils" / "_shared_logic.py").read_text(encoding="utf-8")
+    src = (PROXY / "_space" / "_utils" / "_shared_logic.py").read_text(encoding="utf-8")
     assert 'os.environ.get("ALLOWED_ORIGINS", "")' in src
 
 
