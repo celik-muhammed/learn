@@ -74,6 +74,14 @@ LangChain & LangGraph Cookbooks
   <https://github.com/langchain-ai/cookbooks>`_
   by LangChain AI
 
+* `langchain-ai/streaming-cookbook (GitHub)
+  <https://github.com/langchain-ai/streaming-cookbook>`_
+  by LangChain AI
+
+* `langchain-ai/deployment-cookbook (GitHub)
+  <https://github.com/langchain-ai/deployment-cookbook>`_
+  by LangChain AI
+
 Cohere Cookbooks
 ^^^^^^^^^^^^^^^^^^^^^^
 

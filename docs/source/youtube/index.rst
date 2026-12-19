@@ -72,6 +72,9 @@ Channels
    - title: '@STMicroelectronics'
      link: https://www.youtube.com/@stmicroelectronics
      link-alt: Devices more intelligent, more energy efficient, more connected, safer and more secure
+   - title: '@STMicroelectronics-Learning'
+     link: https://www.youtube.com/@STMicroelectronics-Learning
+     link-alt: Devices more intelligent, more energy efficient, more connected, safer and more secure
 
 Videos
 ------
@@ -124,19 +127,31 @@ Videos
      content: '.. youtube:: aL_zQfi7lDI
       '
    - title: AI on STM32 Getting started with STM32 Model zoo
-     category: Deep Learning & Neural Networks and its implementation in embedded world
+     category: Deep Learning & Neural Networks and its implementation in Embedded world
      content: '.. youtube:: yuSVz3x9LzE'
    - title: MOOC - STM32Cube.AI workshop
-     category: Deep Learning & Neural Networks and its implementation in embedded world
+     category: Deep Learning & Neural Networks and its implementation in Embedded world
      content: '.. youtube:: yuLNWKxzn3M'
    - title: STM32CubeIDE basics - 12 FreeRTOS basic lab
-     category: Deep Learning & Neural Networks and its implementation in embedded world
+     category: Deep Learning & Neural Networks and its implementation in Embedded world
      content: '.. youtube:: _Cc_zqBGWSM'
    - title: STM32CubeIDE - STM32Cube projects
-     category: Deep Learning & Neural Networks and its implementation in embedded world
+     category: Deep Learning & Neural Networks and its implementation in Embedded world
      content: '.. youtube:: zCfj357c9LI'
+   - title: STM32CubeIDE - Tips and Tricks
+     category: Deep Learning & Neural Networks and its implementation in Embedded world
+     content: '.. youtube:: KmcnTjW-Bjw'
+   - title: STM32U0 eLearning course
+     category: Deep Learning & Neural Networks and its implementation in Embedded world
+     content: '.. youtube:: z6bqq85dzpc'
+   - title: STM32 Getting started with Programmable Logic Array (PLAY)
+     category: Deep Learning & Neural Networks and its implementation in Embedded world
+     content: '.. youtube:: l89M-4IaA8s'
+   - title: Classifying motor faults using STEVAL-PROTEUS1 with NanoEdge AI machine learning
+     category: Deep Learning & Neural Networks and its implementation in Embedded world
+     content: '.. youtube:: FKKic867pRM'
    - title: STM32 Tutorial
-     category: Deep Learning & Neural Networks and its implementation in embedded world
+     category: Deep Learning & Neural Networks and its implementation in Embedded world
      content: '.. youtube:: EZqwBuRpdns
       '
    - title: Principal Component Analysis (PCA) in Python

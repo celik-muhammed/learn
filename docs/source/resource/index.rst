@@ -131,6 +131,61 @@ Learning Resource External
         :padding: 2
         :columns: 12 12 6 6
 
+        **demo**
+        ^^^
+        .. toctree::
+            :maxdepth: 2
+
+            Demo Resource <./demo/index.rst>
+
+    .. grid-item-card::
+        :padding: 2
+        :columns: 12 12 6 6
+
+        **workshop**
+        ^^^
+        .. toctree::
+            :maxdepth: 2
+
+            Workshop Resource <./workshop/index.rst>
+
+    .. grid-item-card::
+        :padding: 2
+        :columns: 12 12 6 6
+
+        **from-scratch**
+        ^^^
+        .. toctree::
+            :maxdepth: 2
+
+            From-Scratch Resource <./from-scratch/index.rst>
+
+    .. grid-item-card::
+        :padding: 2
+        :columns: 12 12 6 6
+
+        **template**
+        ^^^
+        .. toctree::
+            :maxdepth: 2
+
+            Template Resource <./template/index.rst>
+
+    .. grid-item-card::
+        :padding: 2
+        :columns: 12 12 6 6
+
+        **theme**
+        ^^^
+        .. toctree::
+            :maxdepth: 2
+
+            Theme Resource <./theme/index.rst>
+
+    .. grid-item-card::
+        :padding: 2
+        :columns: 12 12 6 6
+
         **checklist**
         ^^^
         .. toctree::
@@ -173,6 +228,17 @@ Learning Resource External
             :maxdepth: 2
 
             Research Resource <./research/index.rst>
+
+    .. grid-item-card::
+        :padding: 2
+        :columns: 12 12 6 6
+
+        **tutorial**
+        ^^^
+        .. toctree::
+            :maxdepth: 2
+
+            Tutorial Resource <./tutorial/index.rst>
 
 
 .. grid:: 1 1 1 1

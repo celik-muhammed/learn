@@ -243,9 +243,38 @@ Mathematical Optimization
   <https://www.cvxpy.org/>`_
   by cvxpy.org
 
-------------------------
-Embedded World
-------------------------
+-----------------------------------
+Embedded World (STMicroelectronics)
+-----------------------------------
+
+..
+  https://github.com/STMicroelectronics/stm32ai-modelzoo
+  https://github.com/STMicroelectronics/stm32-mw-libjpeg
+  https://github.com/STMicroelectronics/st-demo-medical
+  https://github.com/STMicroelectronics/STM32U3-GettingStarted-HumanActivityRecognition
+  https://github.com/STMicroelectronics/STM32H7-GettingStarted-ObjectDetection
+  https://github.com/STMicroelectronics/STM32N6-GettingStarted-ObjectDetection
+  https://github.com/STMicroelectronics/STM32F4-GettingStarted-HandPosture
+  https://github.com/STMicroelectronics/STM32H7-GettingStarted-ImageClassification
+  https://github.com/STMicroelectronics/STM32N6-GettingStarted-ImageClassification
+  https://github.com/STMicroelectronics/STM32N6-GettingStarted-Audio
+  https://github.com/STMicroelectronics/STM32U3-GettingStarted-AudioEventDetection
+  https://github.com/STMicroelectronics/STM32H7P-GettingStarted-AudioEventDetection
+  https://github.com/STMicroelectronics/stm32-mw-mcuboot
+  https://github.com/STMicroelectronics/device-stm-bootloader
+  https://github.com/STMicroelectronics/hardware-peripheral-health
+  https://github.com/STMicroelectronics/hardware-peripheral-thermal
+  https://github.com/STMicroelectronics/hardware-peripheral-audio
+  https://github.com/STMicroelectronics/x-cube-n6-ai-people-detection-tracking
+  https://github.com/STMicroelectronics/stsafe-a-sdk
+  https://github.com/STMicroelectronics/STMems_Standard_C_drivers
+  https://github.com/STMicroelectronics/st-mems-android-linux-drivers-iio
+  https://github.com/STMicroelectronics/st-mems-rust-drivers
+  https://github.com/STMicroelectronics/BlueSTSDK_Python
+  https://github.com/STMicroelectronics/BlueSTSDK_iOS
+  https://github.com/STMicroelectronics/STBLESensor_iOS
+  https://github.com/STMicroelectronics/STBLESensor_Android
+  https://github.com/STMicroelectronics/STTouchController-Android-Drivers
 
 ST Edge AI Suite Documentation
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -264,6 +293,72 @@ ST Edge AI Suite Documentation
   <https://stm32ai.st.com/stm32-cube-ai/>`_
   by `st.com
   <https://www.st.com/content/st_com/en/about/who-we-are.html>`_
+
+STM32 Getting Started & AI Applications
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+* `STM32N6 Getting Started: Object Detection
+  <https://github.com/STMicroelectronics/STM32N6-GettingStarted-ObjectDetection>`_
+  by STMicroelectronics
+
+* `STM32H7 Getting Started: Object Detection
+  <https://github.com/STMicroelectronics/STM32H7-GettingStarted-ObjectDetection>`_
+  by STMicroelectronics
+
+* `STM32N6 Getting Started: Image Classification
+  <https://github.com/STMicroelectronics/STM32N6-GettingStarted-ImageClassification>`_
+  by STMicroelectronics
+
+* `STM32H7 Getting Started: Image Classification
+  <https://github.com/STMicroelectronics/STM32H7-GettingStarted-ImageClassification>`_
+  by STMicroelectronics
+
+* `X-CUBE-N6 AI People Detection & Tracking
+  <https://github.com/STMicroelectronics/x-cube-n6-ai-people-detection-tracking>`_
+  by STMicroelectronics
+
+* `STM32F4 Getting Started: Hand Posture
+  <https://github.com/STMicroelectronics/STM32F4-GettingStarted-HandPosture>`_
+  by STMicroelectronics
+
+* `STM32U3 Getting Started: Human Activity Recognition
+  <https://github.com/STMicroelectronics/STM32U3-GettingStarted-HumanActivityRecognition>`_
+  by STMicroelectronics
+
+* `STM32N6 Getting Started: Audio
+  <https://github.com/STMicroelectronics/STM32N6-GettingStarted-Audio>`_
+  by STMicroelectronics
+
+* `STM32U3 Getting Started: Audio Event Detection
+  <https://github.com/STMicroelectronics/STM32U3-GettingStarted-AudioEventDetection>`_
+  by STMicroelectronics
+
+* `STM32H7P Getting Started: Audio Event Detection
+  <https://github.com/STMicroelectronics/STM32H7P-GettingStarted-AudioEventDetection>`_
+  by STMicroelectronics
+
+* `ST Medical Demo
+  <https://github.com/STMicroelectronics/st-demo-medical>`_
+  by STMicroelectronics
+
+STM32 Hardware Peripherals & Middleware
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+* `Hardware Peripheral: Health
+  <https://github.com/STMicroelectronics/hardware-peripheral-health>`_
+  by STMicroelectronics
+
+* `Hardware Peripheral: Thermal
+  <https://github.com/STMicroelectronics/hardware-peripheral-thermal>`_
+  by STMicroelectronics
+
+* `Hardware Peripheral: Audio
+  <https://github.com/STMicroelectronics/hardware-peripheral-audio>`_
+  by STMicroelectronics
+
+* `STM32 Middleware: libjpeg
+  <https://github.com/STMicroelectronics/stm32-mw-libjpeg>`_
+  by STMicroelectronics
 
 ------------------------
 AI Agents & Tool Use
