@@ -10,7 +10,8 @@
     "topic-prompts/index",
     "skills/index",
     "bookmarks/index",
-    "collections/index"
+    "collections/index",
+    "https://sphinx-ai-learn-template.readthedocs.io/en/latest/index.html"
   ],
   "contract": "learn.page.v1",
   "description": "Explore a topic through sources, explanations, visuals, and questions.",
@@ -216,6 +217,24 @@
         "toctree": {
           "children": [
             "collections/index"
+          ],
+          "maxdepth": 2
+        }
+      },
+      {
+        "card": {
+          "columns": [
+            12,
+            12,
+            6,
+            6
+          ],
+          "padding": 2
+        },
+        "title": "template",
+        "toctree": {
+          "children": [
+            "https://sphinx-ai-learn-template.readthedocs.io/en/latest/index.html"
           ],
           "maxdepth": 2
         }

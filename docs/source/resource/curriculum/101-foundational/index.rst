@@ -31,12 +31,24 @@ AI & Agent Fundamentals (101)
 LangChain & LangGraph Foundations
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-* `Manual LangChain 101
+* `LangChain 101: Manual
   <https://aiengineeringfromscratch.com/manual-langchain-101>`_
   by AI Engineering From Scratch
 
 * `LangGraph 101: Fundamentals Track
   <https://github.com/langchain-ai/langgraph-101>`_
+  by LangChain AI
+
+* `LangGraph 101: Workshops - TypeScript
+  <https://github.com/langchain-ai/langgraph-101-ts>`_
+  by LangChain AI
+
+* `LangGraph 101: Ambient Agent
+  <https://github.com/langchain-ai/ambient-agent-101>`_
+  by LangChain AI
+
+* `LangGraph Academy
+  <https://github.com/langchain-ai/langchain-academy>`_
   by LangChain AI
 
 Hugging Face Learning Courses
