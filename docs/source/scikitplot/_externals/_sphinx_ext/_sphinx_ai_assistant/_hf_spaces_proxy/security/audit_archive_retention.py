@@ -28,12 +28,11 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import TYPE_CHECKING, Any, Callable, Iterable
 from urllib.parse import urlsplit
 
 try:
@@ -45,20 +44,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 logger = logging.getLogger(__name__)
 
-try:
-    from . import archive_native_status_evidence as run160
-except (ImportError, ValueError) as exc:
-    import importlib.util
-
-    _here = Path(__file__).resolve().parent
-    _spec = importlib.util.spec_from_file_location(
-        "_run160_archive_for_health", _here / "archive_native_status_evidence.py"
-    )
-    if _spec is None or _spec.loader is None:
-        raise ImportError("archive_native_status_evidence.py") from exc
-    run160 = importlib.util.module_from_spec(_spec)
-    sys.modules[_spec.name] = run160
-    _spec.loader.exec_module(run160)
+from . import archive_native_status_evidence as run160
+from ._frozen_input import frozen_copy
 
 HERE = Path(__file__).resolve().parent
 POLICY = tomllib.loads(
@@ -997,28 +984,32 @@ def _run160_docs(
     historical: bool,
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, bytes]]:
     root = _regular_dir(root, "ARCHIVE_HEALTH_RUN160_DIR_INVALID")
-    try:
-        info = run160.verify_native_archive(
-            output_dir=root,
-            expected_bootstrap_root_sha256=bootstrap_pin,
-            expected_recovery_root_sha256=recovery_pin,
-            expected_attestation_root_sha256=attestation_pins,
-            now=now,
-            historical=historical,
-        )
-    except run160.NativeArchiveError as exc:
-        raise ArchiveHealthError(
-            "ARCHIVE_HEALTH_RUN160_REPLAY_INVALID:" + str(exc)
-        ) from exc
-    docs = {}
-    raws = {}
-    for name in run160._ARCHIVE_NAMES:
-        doc, raw = _read_json(
-            root / name,
-            "ARCHIVE_HEALTH_RUN160_" + name.upper().replace("-", "_").replace(".", "_"),
-        )
-        docs[name] = doc
-        raws[name] = raw
+    # One private copy is verified and read: the Run 160 documents this audit
+    # binds are the ones the Run 160 verifier accepted.
+    with frozen_copy(root, fail=_fail, code="ARCHIVE_HEALTH_RUN160_DIR") as frozen:
+        try:
+            info = run160.verify_native_archive(
+                output_dir=frozen,
+                expected_bootstrap_root_sha256=bootstrap_pin,
+                expected_recovery_root_sha256=recovery_pin,
+                expected_attestation_root_sha256=attestation_pins,
+                now=now,
+                historical=historical,
+            )
+        except run160.NativeArchiveError as exc:
+            raise ArchiveHealthError(
+                "ARCHIVE_HEALTH_RUN160_REPLAY_INVALID:" + str(exc)
+            ) from exc
+        docs = {}
+        raws = {}
+        for name in run160._ARCHIVE_NAMES:
+            doc, raw = _read_json(
+                frozen / name,
+                "ARCHIVE_HEALTH_RUN160_"
+                + name.upper().replace("-", "_").replace(".", "_"),
+            )
+            docs[name] = doc
+            raws[name] = raw
     return info, docs, raws
 
 
@@ -1411,8 +1402,10 @@ def verify_archive_health(  # ruff: ignore[undocumented-public-function]
     }
 
 
-ProviderAdapter = Callable[[dict[str, Any]], dict[str, Any]]
-AuditorAdapter = Callable[[dict[str, Any]], dict[str, Any]]
+# Annotation-only aliases: at run time ``dict[...]`` needs Python 3.9.
+if TYPE_CHECKING:
+    ProviderAdapter = Callable[[dict[str, Any]], dict[str, Any]]
+    AuditorAdapter = Callable[[dict[str, Any]], dict[str, Any]]
 
 
 def audit_archive_health(  # ruff: ignore[too-many-branches, undocumented-public-function]

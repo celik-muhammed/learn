@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import subprocess
+
+import pytest
 import sys
 
 from .._paths import RUNTIME_ROOT
@@ -19,12 +21,13 @@ def _run_proxy_script(code: str) -> None:
     )
 
 
+@pytest.mark.optional_deps("fastapi", "httpx")  # the proxy runs in a subprocess
 def test_page_feedback_first_attempt_without_retry_record_is_null_safe() -> None:
     _run_proxy_script(
         r'''
 import asyncio
 from starlette.requests import Request
-import app
+from _space import _server as app
 
 request = Request({
     "type": "http",
@@ -60,12 +63,13 @@ asyncio.run(main())
     )
 
 
+@pytest.mark.optional_deps("fastapi", "httpx")  # the proxy runs in a subprocess
 def test_page_feedback_same_request_retries_reuse_admission_without_new_quota() -> None:
     _run_proxy_script(
         r'''
 import asyncio
 from starlette.requests import Request
-import app
+from _space import _server as app
 
 request = Request({
     "type": "http",
@@ -108,12 +112,13 @@ asyncio.run(main())
     )
 
 
+@pytest.mark.optional_deps("fastapi", "httpx")  # the proxy runs in a subprocess
 def test_page_feedback_expired_retry_record_returns_to_authoritative_quota() -> None:
     _run_proxy_script(
         r'''
 import asyncio
 from starlette.requests import Request
-import app
+from _space import _server as app
 
 request = Request({
     "type": "http",

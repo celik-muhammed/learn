@@ -16,7 +16,6 @@ import json
 import logging
 import shutil
 import stat
-import sys
 import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -29,27 +28,9 @@ except ModuleNotFoundError:  # pragma: no cover - Python < 3.11
 
 logger = logging.getLogger(__name__)
 
-try:
-    from . import govern_archive_merkle_log_authority as authority
-    from . import verify_archive_merkle_transparency as merkle
-except (ImportError, ValueError) as exc:
-    import importlib.util
-
-    _here = Path(__file__).resolve().parent
-
-    def _load(name: str, filename: str):
-        spec = importlib.util.spec_from_file_location(name, _here / filename)
-        if spec is None or spec.loader is None:
-            raise ImportError(filename)
-        mod = importlib.util.module_from_spec(spec)
-        sys.modules[name] = mod
-        spec.loader.exec_module(mod)
-        return mod
-
-    merkle = _load("_run164_merkle_for_run166", "verify_archive_merkle_transparency.py")
-    authority = _load(
-        "_run165_authority_for_run166", "govern_archive_merkle_log_authority.py"
-    )
+from . import govern_archive_merkle_log_authority as authority
+from . import verify_archive_merkle_transparency as merkle
+from ._frozen_input import frozen_copy
 
 HERE = Path(__file__).resolve().parent
 POLICY = tomllib.loads(
@@ -271,20 +252,24 @@ def _load_run165(
     now: datetime,
     historical: bool,
 ) -> dict[str, Any]:
+    # The Run 165 documents returned are read from the copy that was verified.
     try:
-        authority.verify_log_authority_history(
-            run164_dir=run164_dir,
-            transparency_root_path=transparency_root_path,
-            transparency_root_pin=transparency_root_pin,
-            governance_root_path=governance_root_path,
-            governance_root_pin=governance_root_pin,
-            recovery_root_path=recovery_root_path,
-            recovery_root_pin=recovery_root_pin,
-            output_dir=run165_dir,
-            now=now,
-            historical=True,
-        )
-        docs, raws = authority._load_output(Path(run165_dir))
+        with frozen_copy(
+            Path(run165_dir), fail=_fail, code="ARCHIVE_MERKLE_CONTINUITY_RUN165_DIR"
+        ) as frozen:
+            authority.verify_log_authority_history(
+                run164_dir=run164_dir,
+                transparency_root_path=transparency_root_path,
+                transparency_root_pin=transparency_root_pin,
+                governance_root_path=governance_root_path,
+                governance_root_pin=governance_root_pin,
+                recovery_root_path=recovery_root_path,
+                recovery_root_pin=recovery_root_pin,
+                output_dir=frozen,
+                now=now,
+                historical=True,
+            )
+            docs, raws = authority._load_output(frozen)
     except Exception as exc:
         raise ArchiveMerkleContinuityError(
             "ARCHIVE_MERKLE_CONTINUITY_RUN165_INVALID:" + str(exc)

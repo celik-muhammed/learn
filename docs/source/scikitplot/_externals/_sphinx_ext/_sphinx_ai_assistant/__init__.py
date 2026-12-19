@@ -5413,7 +5413,7 @@ def _cfg_str(config: Any, key: str) -> str | None:
 
 
 #: Test-only model entries answered by the proxy itself, never forwarded
-#: upstream.  See ``_hf_spaces_proxy/_utils/_stub_model.py`` for the responder.
+#: upstream.  See ``_hf_spaces_proxy/_space/_utils/_stub_model.py`` for the responder.
 #:
 #: Appended AFTER the real models and never marked ``default``, so enabling
 #: them cannot change which model a reader actually talks to.  Ids are
@@ -5521,7 +5521,9 @@ def _stub_endpoint(models: Any, fallback_url: str) -> str:
     return str(fallback_url or "").strip()
 
 
-def _with_stub_models(models: Any, enabled: bool, endpoint: str = "") -> Any:
+def _with_stub_models(
+    models: Any, enabled: bool, endpoint: str = "", *, warn_unresolved: bool = True
+) -> Any:
     """Append the stub test models when ``enabled``.
 
     Parameters
@@ -5532,6 +5534,10 @@ def _with_stub_models(models: Any, enabled: bool, endpoint: str = "") -> Any:
         Value of ``ai_assistant_panel_stub_models``.
     endpoint : str, optional
         Endpoint the stub entries should target, from :func:`_stub_endpoint`.
+    warn_unresolved : bool, optional
+        Warn when no endpoint could be resolved. The caller passes
+        ``ai_assistant_panel_api_enabled``: with API mode off the models are
+        never offered, so a missing endpoint is expected and not actionable.
 
     Returns
     -------
@@ -5556,6 +5562,8 @@ def _with_stub_models(models: Any, enabled: bool, endpoint: str = "") -> Any:
     if not enabled or not isinstance(models, list):
         return models
     if not endpoint:
+        if not warn_unresolved:
+            return models
         try:  # noqa: SIM105
             _get_logger().warning(
                 "AI Assistant: ai_assistant_panel_stub_models is True but no "
@@ -6462,10 +6470,16 @@ def add_ai_assistant_context(
 
     # Raw panel-model list, resolved once: both the stub injection and its
     # endpoint inheritance read it, and two reads of a config value a user
-    # can express two ways is how they drift apart.
-    _panel_models_raw = _cfg_list(
-        app.config, "ai_assistant_panel_api_models"
-    ) or _cfg_str(app.config, "ai_assistant_panel_api_models")
+    # can express two ways is how they drift apart. The reader follows the
+    # value's type, not its truthiness: the documented default ``[]`` is a
+    # list, and re-reading it as a string turned it into ``None``, so the
+    # stub catalog was never added for a single-proxy site.
+    _panel_models_value = getattr(app.config, "ai_assistant_panel_api_models", None)
+    _panel_models_raw = (
+        _cfg_list(app.config, "ai_assistant_panel_api_models")
+        if isinstance(_panel_models_value, (list, tuple))
+        else _cfg_str(app.config, "ai_assistant_panel_api_models")
+    )
 
     config: dict[str, Any] = {
         "position": position_val,
@@ -6710,6 +6724,9 @@ def add_ai_assistant_context(
                 _stub_endpoint(
                     _panel_models_raw,
                     _cfg_str(app.config, "ai_assistant_panel_api_url"),
+                ),
+                warn_unresolved=_cfg_bool(
+                    app.config, "ai_assistant_panel_api_enabled", False
                 ),
             )
         ),

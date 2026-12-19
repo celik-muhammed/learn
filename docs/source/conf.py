@@ -1065,6 +1065,9 @@ feedback_position = "sidebar"
 feedback_page_main = True
 feedback_position_fallback = "main-bottom"
 feedback_site_id = "scikit-plots-learn"
+# This site is not versioned (``release`` is ""), so its docs channel is
+# fixed. Every rating, and the packaged counter snapshot, carries it.
+feedback_channel = "latest"
 feedback_endpoint = _FEEDBACK_PROXY_BASE + "/v1/feedback"
 feedback_counter_enabled = True
 feedback_counter_source = "embedded"
@@ -1074,7 +1077,7 @@ feedback_buttons_ratings = {
     "left_button_rating": "left",
     "right_button_rating": "right",
 }
-# Generic page-feedback counters are build-time reviewed data. This complete V3
+# Generic page-feedback counters are build-time reviewed data. This complete V4
 # snapshot currently certifies that there are no reviewed generic page-feedback
 # events, so eligible pages may render authoritative 0 / 0 quick counts. Replace
 # or regenerate this packaged extension asset from the full reviewed event set

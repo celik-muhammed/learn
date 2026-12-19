@@ -3,7 +3,7 @@
 ## Current privacy and contribution lifecycle — authoritative
 
 - `POST /v1/feedback` belongs to `_sphinx_feedback` and accepts only
-  `page.feedback-request.v1`. It is not part of the training dataset pipeline.
+  `page.feedback-request.v2`. It is not part of the training dataset pipeline.
 - AI Assistant ratings are local-only. Explicit one-Q&A maintainer review uses
   `/v1/feedback/review` and its own consent/review lifecycle.
 - **Contribute to dataset** is the content-bearing contribution surface.
@@ -768,7 +768,7 @@ Only the separately authorized promotion path can write the eligible record.
 
 ### Generic page-feedback boundary
 
-`POST /v1/feedback` accepts only `page.feedback-request.v1`; Assistant-local ratings are never sent to this route. Generic page feedback never becomes contribution/training data automatically.
+`POST /v1/feedback` accepts only `page.feedback-request.v2`; Assistant-local ratings are never sent to this route. Generic page feedback never becomes contribution/training data automatically.
 
 ### Contribution receipt lifecycle
 
@@ -919,7 +919,7 @@ There are three intentionally separate feedback/contribution authorities:
 | Explicit contribution | `POST /v1/contribute` | contribution records | user-reviewed Q&A or one ordered conversation record |
 
 Generic page feedback is a separate event system and is never joined with dataset
-contributions. It uses the `page.feedback-request.v1` / `page.feedback-event.v1`
+contributions. It uses the `page.feedback-request.v2` / `page.feedback-event.v2`
 contracts and its own storage coordinator.
 
 Contribution dedup keys are server-owned and receipt-scoped rather than stable
@@ -1595,7 +1595,7 @@ conflict resolution could hide corruption or unauthorized modification.
 
 ## 38. What is implemented now
 
-### `app.py` / `_utils/_storage.py`
+### `_space/_server.py` / `_space/_utils/_storage.py`
 
 - authority-scoped code-owned default target registry;
 - provider-neutral record target schema;
@@ -1632,7 +1632,7 @@ conflict resolution could hide corruption or unauthorized modification.
 - exact legacy duplicate records across mirrors suppressed;
 - same canonical record ID + different bytes fails closed;
 - guarded remote archive extraction;
-- historical schema normalization to current canonical schema v5 when `_utils/_dataset_schema.py` is available;
+- historical schema normalization to current canonical schema v5 when `_space/_utils/_dataset_schema.py` is available;
 - default exclusion of generic page-feedback/quarantined/non-eligible records;
 - training acceptance only for `trainingStatus="eligible"` contributions;
 - tombstone/retraction handling where applicable;

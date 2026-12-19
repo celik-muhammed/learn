@@ -1,0 +1,53 @@
+# The extensions under docs/source/scikitplot/_externals/_sphinx_ext are a
+# copy of scikit-plots, never edited here. This job proves the copy equals
+# the commit its vendor.lock.json names, with the tree hash recorded there.
+# Refresh the copy (from a scikit-plots checkout) instead of editing it:
+#
+#   bash tools/maint_tools/vendor_repo.sh \
+#     --repo-url https://github.com/scikit-plots/scikit-plots --repo-ref <commit> \
+#     --target-dir /tmp/vend --src-subdirs scikitplot/_externals/_sphinx_ext \
+#     --nested-folder scikitplot/_externals/_sphinx_ext \
+#     --move-to <learn checkout>/docs/source/scikitplot/_externals/_sphinx_ext \
+#     --lf-line-endings
+name: vendor-check
+
+on:
+  pull_request:
+    paths:
+      - "docs/source/scikitplot/**"
+      - ".github/workflows/vendor-check.yml"
+  push:
+    branches: [main]
+    paths:
+      - "docs/source/scikitplot/**"
+      - ".github/workflows/vendor-check.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  vendored-extensions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the vendored tree hash
+        env:
+          LOCK: docs/source/scikitplot/_externals/_sphinx_ext/vendor.lock.json
+        run: |
+          set -euo pipefail
+          commit="$(python3 -c 'import json,os; print(json.load(open(os.environ["LOCK"], encoding="utf-8"))["commit_hash"])')"
+          case "$commit" in
+            *[!0-9a-f]*|"") echo "vendor.lock.json commit_hash is not a commit id"; exit 1 ;;
+          esac
+          [ "${#commit}" -eq 40 ] || { echo "vendor.lock.json commit_hash must be a full commit id"; exit 1; }
+          # The checker comes from the same pinned commit the copy claims;
+          # vendor_repo.sh hashes through its sibling vendor_check.py, so both
+          # are fetched into one folder (without it --check fails, exit 2).
+          base="https://raw.githubusercontent.com/scikit-plots/scikit-plots/${commit}/tools/maint_tools"
+          for name in vendor_repo.sh vendor_check.py; do
+            curl -fsSL "${base}/${name}" -o "${RUNNER_TEMP}/${name}"
+          done
+          bash "${RUNNER_TEMP}/vendor_repo.sh" --target-dir docs/source/scikitplot/_externals/_sphinx_ext --check

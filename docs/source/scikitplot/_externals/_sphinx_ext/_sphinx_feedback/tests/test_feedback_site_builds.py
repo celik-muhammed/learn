@@ -24,9 +24,15 @@ sphinx_application = pytest.importorskip("sphinx.application")
 from sphinx.errors import ConfigError  # noqa: E402
 from sphinx.util.docutils import docutils_namespace  # noqa: E402
 
-PACKAGE = Path(__file__).resolve().parents[1]
+from ... import _sphinx_feedback as _package  # noqa: E402
+
+PACKAGE = Path(_package.__file__).resolve().parent
 EXAMPLE = PACKAGE / "_example_conf.py"
-EXTENSION = "_sphinx_ext._sphinx_feedback"
+#: Extension names are built from the imported package (Rule 142): the same
+#: test runs whether the stack is ``scikitplot._externals._sphinx_ext`` or a
+#: stand-in parent, and a mismatch with the assistant's root cannot happen.
+EXTENSION = _package.__name__
+ASSISTANT = _package.__name__.rpartition(".")[0] + "._sphinx_ai_assistant"
 CONFIG_SCRIPT = re.compile(
     r'<script type="application/json" id="sphinx-feedback-config">(.*?)</script>',
     re.DOTALL,
@@ -44,7 +50,9 @@ ENDPOINT = "https://feedback.example.org/v1/feedback"
 
 def _build(tmp_path: Path, conf: dict, *, extensions=(EXTENSION,), files=None):
     """Build a one-page HTML site and return ``(page_config, html)``."""
-    conf = {"feedback_endpoint": ENDPOINT, **conf}
+    # Every real conf.py has a ``release`` (Sphinx defaults it to ""); this
+    # one matches the library's development docs, whose channel is ``dev``.
+    conf = {"release": "0.5.dev0", "feedback_endpoint": ENDPOINT, **conf}
     src = tmp_path / "src"
     out = tmp_path / "out"
     src.mkdir()
@@ -80,10 +88,11 @@ def _build(tmp_path: Path, conf: dict, *, extensions=(EXTENSION,), files=None):
     return (json.loads(match.group(1)) if match else None), html
 
 
-def _snapshot(site_id: str, *, complete: bool = True) -> dict:
+def _snapshot(site_id: str, *, channel: str = "dev", complete: bool = True) -> dict:
     return {
-        "contract": "page.feedback-aggregate.v3",
+        "contract": "page.feedback-aggregate.v4",
         "site_id": site_id,
+        "channel": channel,
         "complete": complete,
         "pages": {},
     }
@@ -138,10 +147,12 @@ def test_packaged_snapshot_still_serves_its_own_site(tmp_path):
         {
             "feedback_page_enabled": True,
             "feedback_site_id": packaged["site_id"],
+            "feedback_channel": packaged["channel"],
             "feedback_aggregate_file": "/page-feedback-aggregate.json",
         },
     )
     assert config["site_id"] == packaged["site_id"]
+    assert config["channel"] == packaged["channel"]
     assert config["counter"]["count"] == 0
 
 
@@ -199,6 +210,7 @@ def test_site_snapshot_symlink_out_of_the_source_directory_is_refused(tmp_path):
                 "extensions": EXTENSION,
                 "feedback_page_enabled": True,
                 "feedback_site_id": "my-docs",
+                "release": "0.5.dev0",
                 "feedback_aggregate_file": "link.json",
                 "feedback_endpoint": ENDPOINT,
             },
@@ -209,7 +221,7 @@ def test_site_snapshot_symlink_out_of_the_source_directory_is_refused(tmp_path):
 
 
 def test_builds_alongside_the_ai_assistant(tmp_path):
-    pytest.importorskip("_sphinx_ext._sphinx_ai_assistant")
+    pytest.importorskip(ASSISTANT)
     config, html = _build(
         tmp_path,
         {
@@ -219,8 +231,57 @@ def test_builds_alongside_the_ai_assistant(tmp_path):
             "ai_assistant_enabled": True,
             "html_baseurl": "https://docs.example.org/",
         },
-        extensions=(EXTENSION, "_sphinx_ext._sphinx_ai_assistant"),
+        extensions=(EXTENSION, ASSISTANT),
     )
     assert config["site_id"] == "scikit-plots"
     assert config["endpoint"] == "https://feedback.example.org/v1/feedback"
     assert html.count('id="sphinx-feedback-config"') == 1
+
+
+def test_page_config_carries_the_channel_derived_from_release(tmp_path):
+    config, _ = _build(
+        tmp_path, {"feedback_page_enabled": True, "feedback_site_id": "my-docs"}
+    )
+    assert config["contract"] == "page.feedback-config.v2"
+    assert config["channel"] == "dev"
+
+
+def test_release_series_and_explicit_channel_reach_the_page(tmp_path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    config, _ = _build(
+        tmp_path / "a",
+        {"feedback_page_enabled": True, "feedback_site_id": "my-docs", "release": "0.5.1"},
+    )
+    assert config["channel"] == "0.5"
+    config, _ = _build(
+        tmp_path / "b",
+        {
+            "feedback_page_enabled": True,
+            "feedback_site_id": "my-docs",
+            "release": "",
+            "feedback_channel": "latest",
+        },
+    )
+    assert config["channel"] == "latest"
+
+
+def test_unversioned_site_without_a_channel_stops_the_build(tmp_path):
+    with pytest.raises(ConfigError, match="set feedback_channel"):
+        _build(
+            tmp_path,
+            {"feedback_page_enabled": True, "feedback_site_id": "my-docs", "release": ""},
+        )
+
+
+def test_snapshot_of_another_channel_stops_the_build(tmp_path):
+    with pytest.raises(ConfigError, match="channel does not match"):
+        _build(
+            tmp_path,
+            {
+                "feedback_page_enabled": True,
+                "feedback_site_id": "scikit-plots",
+                "feedback_aggregate_file": "_page_feedback/aggregate.json",
+            },
+            files={"_page_feedback/aggregate.json": _snapshot("scikit-plots", channel="0.5")},
+        )

@@ -872,7 +872,7 @@ These are architecture requirements, not optional UX preferences:
 
 - [`README.md`](./README.md) — extension overview and first setup.
 - [`_example_conf.py`](./_example_conf.py) — Sphinx configuration reference.
-- [`_hf_spaces_proxy/README.md`](./_hf_spaces_proxy/README.md) — proxy deployment and Variables/Secrets.
+- [`README.md`](./README.md) — proxy deployment and Variables/Secrets.
 - [`DATASET_COLLECTION_GUIDANCE.md`](./DATASET_COLLECTION_GUIDANCE.md) — deep multi-store operations, migration, deduplication, and provider details.
 - [`_hf_spaces_proxy/deduplicate_dataset.py`](./_hf_spaces_proxy/deduplicate_dataset.py) — canonical dataset reader/deduplicator.
 
@@ -880,5 +880,5 @@ These are architecture requirements, not optional UX preferences:
 
 Dataset contribution behavior is unchanged by Run 162. Release-native evidence archives
 may be covered by the independent archive-health witness/recovery gate described in
-`_hf_spaces_proxy/security/RELEASE_ARCHIVE_WITNESS_GUIDE.md`; no contribution payload or
+`maintenances/_externals/_sphinx_ext/_sphinx_ai_assistant/_hf_spaces_proxy/security/RELEASE_ARCHIVE_WITNESS_GUIDE.md`; no contribution payload or
 generic page-feedback authority is widened by that release-security tooling.
